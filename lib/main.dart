@@ -1762,11 +1762,11 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       _compassHeadingDegrees = heading;
       final mapCanFollowCompass =
           _isOfflineMapActive || _firstOnlineVectorTileLoaded;
-      if (!_northUpLocked &&
+      if (!_navigationActive &&
+          !_northUpLocked &&
           _appInForeground &&
           _offlineMapReady &&
-          mapCanFollowCompass &&
-          (!_navigationActive || _currentSpeedKmh < 5.4)) {
+          mapCanFollowCompass) {
         _updateNavigationCamera(_mapCameraCenter, _mapCameraZoom, heading);
       }
       // Compass events must not rebuild FlutterMap while its first online
@@ -3377,7 +3377,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
                 cameraCenter.latitude, cameraCenter.longitude,
                 cameraTarget.latitude, cameraTarget.longitude,
               ) > (_isFlutterMapDisplayed ? 3 : 5);
-          final routeHeading = _navigationActive && _currentSpeedKmh >= 5.4 && _routePoints.length > 1
+          final routeHeading = _navigationActive && _routePoints.length > 1
               ? _routeBearingAt(navigationPoint)
               : null;
           final heading = _northUpLocked
@@ -4976,6 +4976,7 @@ _navigationMatchedLocation = null;
 
     _mapFollowEnabled = true;
     setState(() {
+      _northUpLocked = false;
       _navigationActive = true;
       _navigationAlternativesCleared = false;
       _announcedManeuverStage = 0;
@@ -5009,7 +5010,7 @@ _navigationMatchedLocation = null;
     if (livePoint != null) {
       final initialHeading = _gpsHeadingDegrees != null && _currentSpeedKmh >= 5.4
           ? _gpsHeadingDegrees!
-          : 0.0;
+          : _routeBearingAt(livePoint);
       _updateNavigationCamera(livePoint, 17, initialHeading);
       await _speakCurrentInstruction();
     }
@@ -9959,6 +9960,11 @@ _navigationMatchedLocation = null;
               child: FlutterMap(
               mapController: _mapController,
               options: MapOptions(
+                interactionOptions: InteractionOptions(
+                  flags: _navigationActive
+                      ? (InteractiveFlag.all & ~InteractiveFlag.rotate)
+                      : InteractiveFlag.all,
+                ),
                 backgroundColor: const Color(0xFFF5F7FA),
                 onMapReady: _onOfflineMapReady,
                 // Render the local Shymkent map immediately; GPS recenters later.
@@ -10591,22 +10597,28 @@ _navigationMatchedLocation = null;
                 const SizedBox(height: 8),
                 _roundMapButton(
                   icon: Icons.explore_outlined,
-                  tooltip: AppLocale.tr('На север'),
+                  tooltip: _navigationActive
+                      ? 'По ходу движения'
+                      : AppLocale.tr('На север'),
                   onPressed: () {
-                    setState(() => _northUpLocked = !_northUpLocked);
-                    if (_northUpLocked) {
-                      _lastCameraHeadingDegrees = 0;
-                      _rotateMapCamera(0);
-                    } else {
-                      final heading = _gpsHeadingDegrees ?? 0.0;
-                      final point = _currentLocation;
+                    if (_navigationActive) {
+                      setState(() => _northUpLocked = false);
+                      _mapFollowEnabled = true;
+                      final point = _navigationMatchedLocation ?? _currentLocation;
                       if (point != null) {
+                        final heading = _gpsHeadingDegrees != null && _currentSpeedKmh >= 5.4
+                            ? _gpsHeadingDegrees!
+                            : _routeBearingAt(point);
                         _updateNavigationCamera(
                           point,
                           math.max(_mapCameraZoom, 17.0).toDouble(),
                           heading,
                         );
                       }
+                    } else {
+                      setState(() => _northUpLocked = true);
+                      _lastCameraHeadingDegrees = 0;
+                      _rotateMapCamera(0);
                     }
                   },
                 ),
