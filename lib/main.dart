@@ -1004,6 +1004,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   DateTime? _roadMatchedDisplayAt;
   double? _roadMatchedDisplayBearing;
   LatLng? _navigationCursorSnapLocation;
+  double? _navigationCursorSnapBearing;
   DateTime? _gpsHeadingTimestamp;
   LatLng? _lastReliableGpsDisplayLocation;
   LatLng? _destination;
@@ -1568,7 +1569,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       if (hasFreshGpsCourse) return _gpsHeadingDegrees! * math.pi / 180.0;
       final point = _vehicleDisplayLocation ??
           (_routePoints.isNotEmpty ? _routePoints.first : null);
-      return (point == null ? 0.0 : _routeBearingAt(point)) * math.pi / 180.0;
+      return (_navigationCursorSnapBearing ??
+          (point == null ? 0.0 : _routeBearingAt(point))) * math.pi / 180.0;
     }
     if (hasFreshGpsCourse) return _gpsHeadingDegrees! * math.pi / 180.0;
     final matchedAt = _roadMatchedDisplayAt;
@@ -6156,6 +6158,7 @@ _navigationMatchedLocation = null;
   // Cursor-only projection: snap to the active route line within 45 m.
   // Navigation progress and raw GPS remain independently calculated.
   LatLng? _projectVehicleToActiveRoute(LatLng rawPoint) {
+    _navigationCursorSnapBearing = null;
     if (!_navigationActive || _routePoints.length < 2) return null;
     const latScale = 110540.0;
     final lonScale = 111320.0 * math.cos(rawPoint.latitude * math.pi / 180);
@@ -6191,6 +6194,9 @@ _navigationMatchedLocation = null;
     if (bestIndex < 0 || bestDistance > 45.0) return null;
     final a = _routePoints[bestIndex];
     final b = _routePoints[bestIndex + 1];
+    _navigationCursorSnapBearing = Geolocator.bearingBetween(
+      a.latitude, a.longitude, b.latitude, b.longitude,
+    );
     return LatLng(
       a.latitude + (b.latitude - a.latitude) * bestT,
       a.longitude + (b.longitude - a.longitude) * bestT,
