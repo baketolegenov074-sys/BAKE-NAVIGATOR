@@ -924,6 +924,14 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
 
 
   final MapController _mapController = MapController();
+  late final AnimationController _vehicleCursorController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 850),
+  );
+  LatLng? _vehicleCursorAnimationStart;
+  LatLng? _vehicleCursorAnimationEnd;
+  double? _vehicleCursorBearingStart;
+  double? _vehicleCursorBearingEnd;
   // flutter_map controllers are unusable until MapOptions.onMapReady fires.
   bool _offlineMapReady = false;
   bool _flutterMapExperimentEnabled = true;
@@ -1583,6 +1591,61 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         math.pi / 180.0;
   }
 
+  double get _vehicleCursorAnimationT =>
+      Curves.easeInOutCubic.transform(_vehicleCursorController.value);
+
+  LatLng? get _animatedVehicleCursorLocation {
+    final end = _vehicleCursorAnimationEnd;
+    if (end == null) return null;
+    final start = _vehicleCursorAnimationStart ?? end;
+    final t = _vehicleCursorAnimationT;
+    return LatLng(
+      start.latitude + (end.latitude - start.latitude) * t,
+      start.longitude + (end.longitude - start.longitude) * t,
+    );
+  }
+
+  double? get _animatedVehicleCursorBearing {
+    final start = _vehicleCursorBearingStart;
+    final end = _vehicleCursorBearingEnd;
+    if (start == null || end == null) return null;
+    final delta = (end - start + math.pi) % (2 * math.pi) - math.pi;
+    return start + delta * _vehicleCursorAnimationT;
+  }
+
+  void _animateVehicleCursorTo(
+    LatLng target,
+    double targetBearing, {
+    required double speedKmh,
+  }) {
+    final current = _animatedVehicleCursorLocation ?? _vehicleDisplayLocation;
+    final currentBearing =
+        _animatedVehicleCursorBearing ?? _vehicleDisplayBearing;
+    if (current == null) {
+      _vehicleCursorAnimationStart = target;
+      _vehicleCursorAnimationEnd = target;
+      _vehicleCursorBearingStart = targetBearing;
+      _vehicleCursorBearingEnd = targetBearing;
+      _vehicleCursorController.value = 1;
+      return;
+    }
+
+    final distance = Geolocator.distanceBetween(
+      current.latitude,
+      current.longitude,
+      target.latitude,
+      target.longitude,
+    );
+    // Ignore GPS drift while stopped; do not rotate the arrow at traffic lights.
+    if (speedKmh < 3.0 && distance <= 15.0) return;
+
+    _vehicleCursorAnimationStart = current;
+    _vehicleCursorAnimationEnd = target;
+    _vehicleCursorBearingStart = currentBearing;
+    _vehicleCursorBearingEnd = targetBearing;
+    _vehicleCursorController.forward(from: 0);
+  }
+
   // Reject stale/inaccurate fixes for the raw fallback; Valhalla supplies road matching.
   // Raw coordinates remain untouched for reports, cameras, speed limits and routing.
   LatLng _updateFreeDriveDisplayPosition(Position fix, LatLng rawPoint) {
@@ -1743,6 +1806,11 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       _roadMatchedDisplayBearing = matchedBearing;
       _roadMatchedDisplayAt = DateTime.now();
       if (mounted) {
+        _animateVehicleCursorTo(
+          display,
+          _vehicleDisplayBearing,
+          speedKmh: fix.speed * 3.6,
+        );
         setState(() {});
         if (_appInForeground && _mapFollowEnabled && !_headingUpGestureActive) {
           final heading = fix.speed >= 1.2 &&
@@ -2126,6 +2194,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     unawaited(_stopLiveLocationUpdates(reason: 'widget_disposed'));
     _headingUpResumeTimer?.cancel();
     _cancelCameraFollowAnimation();
+    _vehicleCursorController.dispose();
     unawaited(_compassSubscription?.cancel());
     _compassSubscription = null;
     _navigationPredictionTimer?.cancel();
@@ -3359,6 +3428,11 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
             _gpsHeadingTimestamp = position.timestamp;
           }
         });
+        _animateVehicleCursorTo(
+          displayPoint,
+          _vehicleDisplayBearing,
+          speedKmh: position.speed * 3.6,
+        );
         final lastRouteLineSyncPoint = _lastRouteLineSyncPoint;
         final routeDisplayPoint = _navigationActive ? navigationPoint : point;
         final shouldRefreshRouteLine = _navigationActive &&
@@ -9878,49 +9952,6 @@ _navigationMatchedLocation = null;
     final simplifiedAlternativeRoutePoints = _cachedAlternativeHitTestPoints();
     final visibleRoadAlerts = _roadAlertsVisibleOnMap();
     final markers = <Marker>[
-      if (_vehicleDisplayLocation != null)
-        Marker(
-          point: _vehicleDisplayLocation!,
-          width: 42,
-          height: 42,
-          child: Transform.rotate(
-            angle: _vehicleDisplayBearing,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Transform.translate(
-                  offset: const Offset(0, 3),
-                  child: const Icon(
-                    Icons.navigation_rounded,
-                    color: Color(0x55000000),
-                    size: 36,
-                  ),
-                ),
-                const Icon(
-                  Icons.navigation_rounded,
-                  color: Colors.white,
-                  size: 35,
-                ),
-                const Icon(
-                  Icons.navigation_rounded,
-                  color: Color(0xFF1478F8),
-                  size: 30,
-                ),
-                Positioned(
-                  top: 9,
-                  child: Container(
-                    width: 4,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: Color(0xFFBFE0FF),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ...visibleRoadAlerts.map((alert) => Marker(
         point: alert.location,
         width: 28,
@@ -10221,9 +10252,65 @@ _navigationMatchedLocation = null;
                       Polyline(points: visibleRoutePoints, strokeWidth: 10, color: const Color(0xFF0878F9)),
                     ],
                   ),
-                // MarkerLayer projects each GPS LatLng through MapCamera on
-                // every map frame; the cursor stays map-anchored, not screen-pinned.
-                MarkerLayer(markers: markers),
+                // Rebuild only the marker layer on animation ticks; vector tiles
+                // and the rest of the navigation screen stay untouched.
+                AnimatedBuilder(
+                  animation: _vehicleCursorController,
+                  builder: (context, child) {
+                    final cursorPoint = _animatedVehicleCursorLocation ??
+                        _vehicleDisplayLocation;
+                    final cursorBearing = _animatedVehicleCursorBearing ??
+                        _vehicleDisplayBearing;
+                    return MarkerLayer(
+                      markers: [
+                        if (cursorPoint != null)
+                          Marker(
+                            point: cursorPoint,
+                            width: 42,
+                            height: 42,
+                            child: Transform.rotate(
+                              angle: cursorBearing,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Transform.translate(
+                                    offset: const Offset(0, 3),
+                                    child: const Icon(
+                                      Icons.navigation_rounded,
+                                      color: Color(0x55000000),
+                                      size: 36,
+                                    ),
+                                  ),
+                                  const Icon(
+                                    Icons.navigation_rounded,
+                                    color: Colors.white,
+                                    size: 35,
+                                  ),
+                                  const Icon(
+                                    Icons.navigation_rounded,
+                                    color: Color(0xFF1478F8),
+                                    size: 30,
+                                  ),
+                                  Positioned(
+                                    top: 9,
+                                    child: Container(
+                                      width: 4,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: Color(0xFFBFE0FF),
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ...markers,
+                      ],
+                    );
+                  },
+                ),
                 RichAttributionWidget(
                   attributions: [
                     TextSourceAttribution('© OpenStreetMap contributors'),
