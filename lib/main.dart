@@ -1618,6 +1618,19 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     double targetBearing, {
     required double speedKmh,
   }) {
+    // In free-drive mode, keep the cursor hidden until the first Valhalla
+    // match arrives; never animate from an un-snapped raw GPS coordinate.
+    if (!_navigationActive &&
+        _roadMatchedDisplayLocation == null &&
+        _vehicleCursorAnimationEnd == null) {
+      _vehicleCursorAnimationStart = target;
+      _vehicleCursorAnimationEnd = target;
+      _vehicleCursorBearingStart = targetBearing;
+      _vehicleCursorBearingEnd = targetBearing;
+      _vehicleCursorController.value = 1;
+      return;
+    }
+
     final current = _animatedVehicleCursorLocation ?? _vehicleDisplayLocation;
     final currentBearing =
         _animatedVehicleCursorBearing ?? _vehicleDisplayBearing;
@@ -1636,8 +1649,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       target.latitude,
       target.longitude,
     );
-    // Ignore GPS drift while stopped; do not rotate the arrow at traffic lights.
-    if (speedKmh < 3.0 && distance <= 15.0) return;
+    // At a stop, ignore road-match jitter up to 20 m, including heading changes.
+    if (speedKmh < 3.0 && distance < 20.0) return;
 
     _vehicleCursorAnimationStart = current;
     _vehicleCursorAnimationEnd = target;
@@ -1802,15 +1815,25 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       }
 
       final display = matched;
+      if (mounted) {
+        // Animate against the previous matched point before replacing it.
+        // This prevents the display getter from already pointing at the target.
+        _animateVehicleCursorTo(
+          display,
+          fix.speed >= 1.2 &&
+                  fix.heading.isFinite &&
+                  fix.heading >= 0 &&
+                  fix.heading <= 360
+              ? fix.heading * math.pi / 180.0
+              : (matchedBearing ?? _vehicleDisplayBearing * 180.0 / math.pi) *
+                  math.pi / 180.0,
+          speedKmh: fix.speed * 3.6,
+        );
+      }
       _roadMatchedDisplayLocation = display;
       _roadMatchedDisplayBearing = matchedBearing;
       _roadMatchedDisplayAt = DateTime.now();
       if (mounted) {
-        _animateVehicleCursorTo(
-          display,
-          _vehicleDisplayBearing,
-          speedKmh: fix.speed * 3.6,
-        );
         setState(() {});
         if (_appInForeground && _mapFollowEnabled && !_headingUpGestureActive) {
           final heading = fix.speed >= 1.2 &&
@@ -3401,6 +3424,14 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         final routeCursorPoint = _navigationActive
             ? _projectVehicleToActiveRoute(point)
             : null;
+        if (_navigationActive && routeCursorPoint != null) {
+          // Route projection is synchronous, so animate only the snapped point.
+          _animateVehicleCursorTo(
+            routeCursorPoint,
+            _vehicleDisplayBearing,
+            speedKmh: position.speed * 3.6,
+          );
+        }
         _navigationCursorSnapLocation = routeCursorPoint;
         _navigationMatchedLocation = _navigationActive ? navigationPoint : null;
         final fallbackDisplayPoint = !_navigationActive && fixIsUsable
@@ -3428,11 +3459,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
             _gpsHeadingTimestamp = position.timestamp;
           }
         });
-        _animateVehicleCursorTo(
-          displayPoint,
-          _vehicleDisplayBearing,
-          speedKmh: position.speed * 3.6,
-        );
         final lastRouteLineSyncPoint = _lastRouteLineSyncPoint;
         final routeDisplayPoint = _navigationActive ? navigationPoint : point;
         final shouldRefreshRouteLine = _navigationActive &&
@@ -10258,12 +10284,16 @@ _navigationMatchedLocation = null;
                   animation: _vehicleCursorController,
                   builder: (context, child) {
                     final cursorPoint = _animatedVehicleCursorLocation ??
-                        _vehicleDisplayLocation;
+                        (_navigationActive
+                            ? _vehicleDisplayLocation
+                            : _roadMatchedDisplayLocation);
                     final cursorBearing = _animatedVehicleCursorBearing ??
                         _vehicleDisplayBearing;
                     return MarkerLayer(
                       markers: [
-                        if (cursorPoint != null)
+                        if (cursorPoint != null &&
+                            (_navigationActive ||
+                                _roadMatchedDisplayLocation != null))
                           Marker(
                             point: cursorPoint,
                             width: 42,
