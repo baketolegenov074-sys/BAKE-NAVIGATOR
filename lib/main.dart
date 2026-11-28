@@ -5027,6 +5027,9 @@ _navigationMatchedLocation = null;
     setState(() {
       _northUpLocked = false;
       _navigationActive = true;
+      _navigationCursorSnapLocation = _currentLocation == null
+          ? null
+          : _projectVehicleToActiveRoute(_currentLocation!);
       _navigationAlternativesCleared = false;
       _announcedManeuverStage = 0;
       _instructionIndex = _instructions.isNotEmpty && _instructions.length > 1 ? 1 : 0;
@@ -6164,9 +6167,8 @@ _navigationMatchedLocation = null;
     final lonScale = 111320.0 * math.cos(rawPoint.latitude * math.pi / 180);
     final px = rawPoint.longitude * lonScale;
     final py = rawPoint.latitude * latScale;
-    final anchor = math.max(_routeProgressSegmentIndex, _navigationFixSegmentIndex);
-    final first = math.max(0, anchor - 5).toInt();
-    final last = math.min(_routePoints.length - 2, anchor + 160).toInt();
+    final first = 0;
+    final last = _routePoints.length - 2;
     var bestDistance = double.infinity;
     var bestIndex = -1;
     var bestT = 0.0;
@@ -6851,6 +6853,8 @@ _navigationMatchedLocation = null;
         _routeProgressSegmentIndex = 0;
 _navigationMatchedLocation = null;
         _routePoints = points;
+        _navigationCursorSnapLocation = null;
+        _navigationCursorSnapBearing = null;
         _routeReady = points.length >= 2;
         _routeActionDismissed = false;
         _instructions = instructions;
