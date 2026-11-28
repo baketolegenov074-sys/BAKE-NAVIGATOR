@@ -1002,6 +1002,9 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   bool _valhallaRoadMatchInProgress = false;
   LatLng? _roadMatchedDisplayLocation;
   DateTime? _roadMatchedDisplayAt;
+  double? _roadMatchedDisplayBearing;
+  LatLng? _navigationCursorSnapLocation;
+  DateTime? _gpsHeadingTimestamp;
   LatLng? _lastReliableGpsDisplayLocation;
   LatLng? _destination;
   LatLng? _mapPreviewPoint;
@@ -1538,23 +1541,45 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   // One purple vehicle marker uses Valhalla's road-matched position when valid.
   // Raw GPS remains in _currentLocation for routing, alerts and diagnostics.
   LatLng? get _vehicleDisplayLocation {
+    if (_navigationActive) {
+      return _navigationCursorSnapLocation ??
+          _currentLocation ??
+          _lastReliableGpsDisplayLocation;
+    }
     final matchedAt = _roadMatchedDisplayAt;
     if (_roadMatchedDisplayLocation != null &&
         matchedAt != null &&
         DateTime.now().difference(matchedAt) <= const Duration(seconds: 4)) {
       return _roadMatchedDisplayLocation;
     }
-    return _navigationActive
-        ? _lastReliableGpsDisplayLocation
-        : (_freeDriveDisplayLocation ?? _lastReliableGpsDisplayLocation);
+    return _currentLocation ??
+        _freeDriveDisplayLocation ??
+        _lastReliableGpsDisplayLocation;
   }
 
-  double get _vehicleDisplayBearing =>
-      ((_navigationActive && _currentSpeedKmh >= 5.4
-                  ? (_gpsHeadingDegrees ?? _compassHeadingDegrees)
-                  : (_compassHeadingDegrees ?? _gpsHeadingDegrees ?? _lastCameraHeadingDegrees)) ??
-              0.0) *
-      math.pi / 180.0;
+  double get _vehicleDisplayBearing {
+    final now = DateTime.now();
+    final hasFreshGpsCourse = _gpsHeadingDegrees != null &&
+        _gpsHeadingTimestamp != null &&
+        !now.difference(_gpsHeadingTimestamp!).isNegative &&
+        now.difference(_gpsHeadingTimestamp!) <= const Duration(seconds: 5) &&
+        _currentSpeedKmh >= 4.32;
+    if (_navigationActive) {
+      if (hasFreshGpsCourse) return _gpsHeadingDegrees! * math.pi / 180.0;
+      final point = _vehicleDisplayLocation ??
+          (_routePoints.isNotEmpty ? _routePoints.first : null);
+      return (point == null ? 0.0 : _routeBearingAt(point)) * math.pi / 180.0;
+    }
+    if (hasFreshGpsCourse) return _gpsHeadingDegrees! * math.pi / 180.0;
+    final matchedAt = _roadMatchedDisplayAt;
+    if (_roadMatchedDisplayBearing != null &&
+        matchedAt != null &&
+        now.difference(matchedAt) <= const Duration(seconds: 4)) {
+      return _roadMatchedDisplayBearing! * math.pi / 180.0;
+    }
+    return (_lastCameraHeadingDegrees ?? _compassHeadingDegrees ?? 0.0) *
+        math.pi / 180.0;
+  }
 
   // Reject stale/inaccurate fixes for the raw fallback; Valhalla supplies road matching.
   // Raw coordinates remain untouched for reports, cameras, speed limits and routing.
@@ -1583,8 +1608,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   }
 
   void _queueValhallaRoadMatch(Position fix, LatLng rawPoint) {
-    if (!_valhallaReady || !mounted || !fix.accuracy.isFinite ||
-        fix.accuracy <= 0 || fix.accuracy > 25) return;
+    if (!_valhallaReady || !mounted || _navigationActive ||
+        !fix.accuracy.isFinite || fix.accuracy <= 0 || fix.accuracy > 100) {
+      return;
+    }
     final age = DateTime.now().difference(fix.timestamp);
     if (age.isNegative || age > const Duration(seconds: 5)) return;
 
@@ -1612,7 +1639,36 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     while (trace.length > 6) {
       trace.removeAt(0);
     }
-    if (trace.length < 2 || _valhallaRoadMatchInProgress) return;
+    if (_valhallaRoadMatchInProgress) return;
+
+    final tracePoints = List<({LatLng point, DateTime timestamp})>.of(trace);
+    final hasActualMovement = tracePoints.length >= 2 &&
+        Geolocator.distanceBetween(
+          tracePoints[tracePoints.length - 2].point.latitude,
+          tracePoints[tracePoints.length - 2].point.longitude,
+          tracePoints.last.point.latitude,
+          tracePoints.last.point.longitude,
+        ) >= 1.0;
+    if (!hasActualMovement) {
+      // A sub-metre probe lets Valhalla locate the closest road edge even
+      // while the vehicle is stopped and successive GPS fixes are identical.
+      final probeBearing = fix.speed >= 1.2 &&
+              fix.heading.isFinite &&
+              fix.heading >= 0 &&
+              fix.heading <= 360
+          ? fix.heading
+          : 0.0;
+      tracePoints
+        ..clear()
+        ..add((
+          point: _offsetAlongRoute(rawPoint, probeBearing, -0.5),
+          timestamp: fix.timestamp.subtract(const Duration(seconds: 1)),
+        ))
+        ..add((
+          point: _offsetAlongRoute(rawPoint, probeBearing, 0.5),
+          timestamp: fix.timestamp,
+        ));
+    }
 
     final now = DateTime.now();
     if (_lastValhallaRoadMatchAt != null &&
@@ -1621,11 +1677,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     }
     _lastValhallaRoadMatchAt = now;
     _valhallaRoadMatchInProgress = true;
-    unawaited(_matchGpsTraceToValhalla(
-      List<({LatLng point, DateTime timestamp})>.of(trace),
-      rawPoint,
-      fix,
-    ));
+    unawaited(_matchGpsTraceToValhalla(tracePoints, rawPoint, fix));
   }
 
   Future<void> _matchGpsTraceToValhalla(
@@ -1649,10 +1701,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         'costing': 'auto',
         'shape_match': 'map_snap',
         'trace_options': <String, dynamic>{
-          'gps_accuracy': fix.accuracy,
-          'search_radius': 20,
-          'breakage_distance': 35,
-          'interpolation_distance': 2,
+          'gps_accuracy': math.min(fix.accuracy, 40.0),
+          'search_radius': 40,
+          'breakage_distance': 60,
+          'interpolation_distance': 1,
         },
       });
       final result = await _valhallaChannel.invokeMapMethod<String, dynamic>(
@@ -1663,6 +1715,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       final lon = result?['lon'];
       if (lat is! num || lon is! num || !lat.isFinite || !lon.isFinite) return;
       final matched = LatLng(lat.toDouble(), lon.toDouble());
+      final bearingValue = result?['bearing'];
+      final matchedBearing = bearingValue is num && bearingValue.isFinite
+          ? (bearingValue.toDouble() % 360 + 360) % 360
+          : null;
       final matchDistance = Geolocator.distanceBetween(
         requestedRawPoint.latitude, requestedRawPoint.longitude,
         matched.latitude, matched.longitude,
@@ -1671,31 +1727,18 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       final latestRaw = _currentLocation;
       if (!mounted || latestFixAge.isNegative ||
           latestFixAge > const Duration(seconds: 4) ||
-          matchDistance > 20 ||
+          matchDistance > 40 ||
           latestRaw == null ||
           Geolocator.distanceBetween(
             latestRaw.latitude, latestRaw.longitude,
             requestedRawPoint.latitude, requestedRawPoint.longitude,
-          ) > 20) {
+          ) > 40) {
         return;
       }
 
-      final previous = _roadMatchedDisplayLocation;
-      LatLng display = matched;
-      if (previous != null) {
-        final previousDistance = Geolocator.distanceBetween(
-          previous.latitude, previous.longitude,
-          matched.latitude, matched.longitude,
-        );
-        if (previousDistance <= 8) {
-          // Short interpolation only; never blend a matched point across roads.
-          display = LatLng(
-            previous.latitude + (matched.latitude - previous.latitude) * 0.8,
-            previous.longitude + (matched.longitude - previous.longitude) * 0.8,
-          );
-        }
-      }
+      final display = matched;
       _roadMatchedDisplayLocation = display;
+      _roadMatchedDisplayBearing = matchedBearing;
       _roadMatchedDisplayAt = DateTime.now();
       if (mounted) {
         setState(() {});
@@ -1705,7 +1748,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
                   fix.heading >= 0 &&
                   fix.heading <= 360
               ? fix.heading
-              : (_lastCameraHeadingDegrees ?? _gpsHeadingDegrees ?? 0.0);
+              : (matchedBearing ?? _lastCameraHeadingDegrees ?? 0.0);
           _updateNavigationCamera(
             display,
             math.max(_mapCameraZoom, _navigationActive ? 17.0 : 16.0).toDouble(),
@@ -3281,23 +3324,26 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
             position.accuracy <= 25;
         if (fixIsUsable) _lastReliableGpsDisplayLocation = point;
         _queueValhallaRoadMatch(position, point);
-        final fallbackDisplayPoint = _navigationActive
-            ? _lastReliableGpsDisplayLocation
-            : (fixIsUsable
-                ? _updateFreeDriveDisplayPosition(position, point)
-                : (_freeDriveDisplayLocation ?? _lastReliableGpsDisplayLocation));
-        final displayPoint = _freshRoadMatchedPosition() ??
-            (fixIsUsable ? (fallbackDisplayPoint ?? point) : fallbackDisplayPoint);
+        final navigationPoint = _navigationActive
+            ? _matchNavigationPosition(position, point)
+            : point;
+        final routeCursorPoint = _navigationActive
+            ? _projectVehicleToActiveRoute(point)
+            : null;
+        _navigationCursorSnapLocation = routeCursorPoint;
+        _navigationMatchedLocation = _navigationActive ? navigationPoint : null;
+        final fallbackDisplayPoint = !_navigationActive && fixIsUsable
+            ? _updateFreeDriveDisplayPosition(position, point)
+            : point;
+        final displayPoint = _navigationActive
+            ? (routeCursorPoint ?? point)
+            : (_freshRoadMatchedPosition() ?? fallbackDisplayPoint);
         _recordGpsDiagnostic(
           event: 'GPS_FIX',
           position: position,
           rawPoint: point,
           displayPoint: displayPoint,
         );
-        final navigationPoint = _navigationActive
-            ? _matchNavigationPosition(position, point)
-            : point;
-        _navigationMatchedLocation = _navigationActive ? navigationPoint : null;
         setState(() {
           _currentLocation = point;
           _gpsAvailable = true;
@@ -3308,6 +3354,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
               position.heading >= 0 &&
               position.heading <= 360) {
             _gpsHeadingDegrees = position.heading;
+            _gpsHeadingTimestamp = position.timestamp;
           }
         });
         final lastRouteLineSyncPoint = _lastRouteLineSyncPoint;
@@ -6104,6 +6151,50 @@ _navigationMatchedLocation = null;
       t = 0;
     }
     return _routePoints.last;
+  }
+
+  // Cursor-only projection: snap to the active route line within 45 m.
+  // Navigation progress and raw GPS remain independently calculated.
+  LatLng? _projectVehicleToActiveRoute(LatLng rawPoint) {
+    if (!_navigationActive || _routePoints.length < 2) return null;
+    const latScale = 110540.0;
+    final lonScale = 111320.0 * math.cos(rawPoint.latitude * math.pi / 180);
+    final px = rawPoint.longitude * lonScale;
+    final py = rawPoint.latitude * latScale;
+    final anchor = math.max(_routeProgressSegmentIndex, _navigationFixSegmentIndex);
+    final first = math.max(0, anchor - 5);
+    final last = math.min(_routePoints.length - 2, anchor + 160);
+    var bestDistance = double.infinity;
+    var bestIndex = -1;
+    var bestT = 0.0;
+    for (var i = first; i <= last; i++) {
+      final a = _routePoints[i];
+      final b = _routePoints[i + 1];
+      final ax = a.longitude * lonScale;
+      final ay = a.latitude * latScale;
+      final dx = (b.longitude - a.longitude) * lonScale;
+      final dy = (b.latitude - a.latitude) * latScale;
+      final lengthSquared = dx * dx + dy * dy;
+      if (lengthSquared < 0.01) continue;
+      final t = (((px - ax) * dx + (py - ay) * dy) / lengthSquared)
+          .clamp(0.0, 1.0)
+          .toDouble();
+      final ex = px - (ax + t * dx);
+      final ey = py - (ay + t * dy);
+      final distance = math.sqrt(ex * ex + ey * ey);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestIndex = i;
+        bestT = t;
+      }
+    }
+    if (bestIndex < 0 || bestDistance > 45.0) return null;
+    final a = _routePoints[bestIndex];
+    final b = _routePoints[bestIndex + 1];
+    return LatLng(
+      a.latitude + (b.latitude - a.latitude) * bestT,
+      a.longitude + (b.longitude - a.longitude) * bestT,
+    );
   }
 
   // Snap accepted GPS fixes to the active route. Raw GPS remains untouched
@@ -9780,25 +9871,43 @@ _navigationMatchedLocation = null;
       if (_vehicleDisplayLocation != null)
         Marker(
           point: _vehicleDisplayLocation!,
-          width: 34,
-          height: 34,
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-              border: Border.all(color: const Color(0xFF8E24AA), width: 2),
-              boxShadow: const [
-                BoxShadow(color: Color(0x55000000), blurRadius: 4, offset: Offset(0, 1)),
+          width: 42,
+          height: 42,
+          child: Transform.rotate(
+            angle: _vehicleDisplayBearing,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Transform.translate(
+                  offset: const Offset(0, 3),
+                  child: const Icon(
+                    Icons.navigation_rounded,
+                    color: Color(0x55000000),
+                    size: 36,
+                  ),
+                ),
+                const Icon(
+                  Icons.navigation_rounded,
+                  color: Colors.white,
+                  size: 35,
+                ),
+                const Icon(
+                  Icons.navigation_rounded,
+                  color: Color(0xFF1478F8),
+                  size: 30,
+                ),
+                Positioned(
+                  top: 9,
+                  child: Container(
+                    width: 4,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: Color(0xFFBFE0FF),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
               ],
-            ),
-            alignment: Alignment.center,
-            child: Transform.rotate(
-              angle: _vehicleDisplayBearing,
-              child: const Icon(
-                Icons.navigation,
-                color: Color(0xFF8E24AA),
-                size: 25,
-              ),
             ),
           ),
         ),
@@ -9981,7 +10090,7 @@ _navigationMatchedLocation = null;
                         ),
                       )
                     : const CameraConstraint.unconstrained(),
-                maxZoom: _isOfflineMapActive ? 17.0 : 18.5,
+                maxZoom: _isOfflineMapActive ? 17.0 : 17.5,
                 onTap: (_, point) {
                   // A short tap may select only an alternative route line.
                   // New map destinations require the deliberate one-second hold.

@@ -190,6 +190,8 @@ class ValhallaRoutingBridge(
         var index = 0
         var latitude = 0L
         var longitude = 0L
+        var previousLatitude: Long? = null
+        var previousLongitude: Long? = null
         var lastLatitude: Long? = null
         var lastLongitude: Long? = null
 
@@ -211,12 +213,29 @@ class ValhallaRoutingBridge(
         while (index < encoded.length) {
             latitude += readDelta()
             longitude += readDelta()
+            previousLatitude = lastLatitude
+            previousLongitude = lastLongitude
             lastLatitude = latitude
             lastLongitude = longitude
         }
         val lat = lastLatitude ?: return null
         val lon = lastLongitude ?: return null
-        return mapOf("lat" to lat / 1_000_000.0, "lon" to lon / 1_000_000.0)
+        val result = mutableMapOf(
+            "lat" to lat / 1_000_000.0,
+            "lon" to lon / 1_000_000.0,
+        )
+        val previousLat = previousLatitude
+        val previousLon = previousLongitude
+        if (previousLat != null && previousLon != null) {
+            val lat1 = Math.toRadians(previousLat / 1_000_000.0)
+            val lat2 = Math.toRadians(lat / 1_000_000.0)
+            val deltaLon = Math.toRadians((lon - previousLon) / 1_000_000.0)
+            val y = kotlin.math.sin(deltaLon) * kotlin.math.cos(lat2)
+            val x = kotlin.math.cos(lat1) * kotlin.math.sin(lat2) -
+                kotlin.math.sin(lat1) * kotlin.math.cos(lat2) * kotlin.math.cos(deltaLon)
+            result["bearing"] = (Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0
+        }
+        return result
     }
 
     private fun postSuccess(result: MethodChannel.Result, value: Any) {
