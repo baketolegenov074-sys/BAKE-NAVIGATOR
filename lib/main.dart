@@ -142,6 +142,25 @@ vtr.Theme _buildBakeOfflineVectorTheme() {
     },
     'layers': [
       {
+        'id': 'bake_major_road_center_dashes',
+        'type': 'line',
+        'source': 'openmaptiles',
+        'source-layer': 'transportation',
+        'minzoom': 13,
+        'filter': ['all', ['in', ['get', 'class'], ['literal', ['trunk', 'primary', 'secondary']]], ['!=', ['get', 'oneway'], 'yes']],
+        'paint': {'line-color': '#fff7dc', 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 0.6, 16, 1.5], 'line-dasharray': [2, 2], 'line-opacity': 0.9},
+      },
+      {
+        'id': 'bake_major_road_oneway_arrows',
+        'type': 'symbol',
+        'source': 'openmaptiles',
+        'source-layer': 'transportation',
+        'minzoom': 14,
+        'filter': ['all', ['in', ['get', 'class'], ['literal', ['trunk', 'primary', 'secondary']]], ['==', ['get', 'oneway'], 'yes']],
+        'layout': {'symbol-placement': 'line', 'text-field': '➤', 'text-font': ['Roboto'], 'text-size': 11, 'symbol-spacing': 100, 'text-keep-upright': false},
+        'paint': {'text-color': '#ffffff', 'text-halo-color': '#555555', 'text-halo-width': 1},
+      },
+      {
         'id': 'bake_transportation_name',
         'type': 'symbol',
         'source': 'openmaptiles',
@@ -2395,9 +2414,43 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         }
       }
 
+      final releaseResponse = await http.get(Uri.parse(
+        'https://api.github.com/repos/baketolegenov074-sys/BAKE-NAVIGATOR/releases/tags/shymkent-valhalla-latest',
+      ), headers: const {'Accept': 'application/vnd.github+json', 'User-Agent': 'BAKE-Navigator'})
+          .timeout(const Duration(seconds: 40));
+      if (releaseResponse.statusCode != 200) throw Exception('Не удалось получить версию дорожного графа (HTTP ${releaseResponse.statusCode}).');
+      final releaseJson = jsonDecode(releaseResponse.body) as Map<String, dynamic>;
+      final releaseAssets = (releaseJson['assets'] as List<dynamic>).whereType<Map<String, dynamic>>();
+      final archiveAsset = releaseAssets.firstWhere((a) => a['name'] == 'shymkent-valhalla.tar');
+      final checksumAsset = releaseAssets.firstWhere((a) => a['name'] == 'SHA256SUMS.txt');
+      final checksumResponse = await http.get(Uri.parse(checksumAsset['browser_download_url'] as String)).timeout(const Duration(seconds: 40));
+      if (checksumResponse.statusCode != 200) throw Exception('Не удалось получить SHA-256 дорожного графа.');
+      final checksumMatch = RegExp(r'([a-fA-F0-9]{64})\s+shymkent-valhalla\.tar').firstMatch(checksumResponse.body);
+      if (checksumMatch == null) throw const FormatException('В SHA256SUMS.txt нет контрольной суммы графа.');
+      final expectedSha256 = checksumMatch.group(1)!.toLowerCase();
+      final expectedSize = archiveAsset['size'] as int;
+      final expectedUrl = archiveAsset['browser_download_url'] as String;
       final validationTimer = Stopwatch()..start();
-      final archiveValid = await hasValidShymkentValhallaSha256(archiveFile)
-          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+      var archiveValid = await archiveFile.exists() && await archiveFile.length() == expectedSize &&
+          await hasValidShymkentValhallaSha256(archiveFile, expectedSha256: expectedSha256);
+      if (!archiveValid && isManagedArchive) {
+        final directory = await getApplicationSupportDirectory();
+        final managed = File('${directory.path}/shymkent-valhalla.tar');
+        final temporary = File('${managed.path}.download');
+        if (await temporary.exists()) await temporary.delete();
+        final downloadResponse = await http.get(Uri.parse(expectedUrl)).timeout(const Duration(minutes: 5));
+        if (downloadResponse.statusCode != 200 || downloadResponse.bodyBytes.length != expectedSize) throw Exception('Скачанный Valhalla архив имеет неверный размер.');
+        await temporary.writeAsBytes(downloadResponse.bodyBytes, flush: true);
+        if (!await hasValidShymkentValhallaSha256(temporary, expectedSha256: expectedSha256)) {
+          await temporary.delete();
+          throw Exception('SHA-256 нового Valhalla архива не совпадает.');
+        }
+        if (await managed.exists()) await managed.delete();
+        await temporary.rename(managed.path);
+        archiveFile = managed;
+        archiveValid = true;
+      }
+      validationTimer.stop();
       validationTimer.stop();
       MapStartupDiagnostics.instance.recordStage(
         'ПРОВЕРКА АРХИВА VALHALLA',
@@ -2415,7 +2468,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       final initializeTimer = Stopwatch()..start();
       final initialized = await _valhallaChannel.invokeMapMethod<String, dynamic>(
         'initialize',
-        <String, dynamic>{'tileExtractPath': archiveFile.path},
+        <String, dynamic>{'tileExtractPath': archiveFile.path,
+          'expectedSize': expectedSize,
+          'expectedSha256': expectedSha256,
+        },
       );
       initializeTimer.stop();
       MapStartupDiagnostics.instance.recordStage(

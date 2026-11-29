@@ -56,7 +56,7 @@ jobs:
             exit 1
           fi
           osmium extract \
-            --bbox 69.35,42.12,69.90,42.53 \
+            --bbox 68.50,41.20,70.80,43.50 \
             --strategy smart \
             --output shymkent-search.osm.pbf \
             "$OUTPUT"
@@ -533,15 +533,15 @@ jobs:
           git clone --depth 1 https://github.com/systemed/tilemaker.git /tmp/tilemaker
           make -C /tmp/tilemaker -j2
           jq '
-            .settings.minzoom = 7
-            | .settings.maxzoom = 17
-            | .settings.basezoom = 17
-            | .settings.combine_below = 14
+            .settings.minzoom = 5
+            | .settings.maxzoom = 16
+            | .settings.basezoom = 15
+            | .settings.combine_below = 15
             | .settings.name = "BAKE Navigator - Shymkent"
             | .settings.version = "1.0"
             | .settings.description = "Offline OpenStreetMap vector map for Shymkent"
             | .settings.filemetadata.attribution = "© OpenStreetMap contributors"
-            | .layers |= with_entries(.value.maxzoom = 17)
+            | .layers |= with_entries(.value.maxzoom = 16)
             | .layers.housenumber.minzoom = 14
             | .layers.building.minzoom = 13
           ' /tmp/tilemaker/resources/config-openmaptiles.json > /tmp/config-shymkent.json

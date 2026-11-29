@@ -1,11 +1,6 @@
 name: Build Shymkent Valhalla Routing Tiles
 
 on:
-  push:
-    branches:
-      - fix/address-gps-route-reset
-    paths:
-      - .github/workflows/build-shymkent-valhalla-tiles.yml
   workflow_dispatch:
   workflow_call:
 
@@ -76,7 +71,7 @@ jobs:
           # Buffered bbox extends beyond the map MBTiles area so routes near
           # the edge do not immediately terminate at the display-map boundary.
           osmium extract \
-            --bbox 69.35,42.12,69.90,42.53 \
+            --bbox 68.50,41.20,70.80,43.50 \
             --strategy smart \
             --output shymkent-routing.osm.pbf \
             kazakhstan-latest.osm.pbf
@@ -149,7 +144,7 @@ jobs:
           Файл: shymkent-valhalla.tar
           Формат: Valhalla tile extract (не MBTiles).
           Источник дорожных данных: OpenStreetMap (Geofabrik; резервный источник BBBike).
-          Область: 69.35,42.12 — 69.90,42.53 (Шымкент с буфером).
+          Область: 68.50,41.20 — 70.80,43.50 (Шымкент с буфером).
           Назначение: автомобильная офлайн-маршрутизация Valhalla.
           Проверка: архив содержит index и graph tiles; тестовый маршрут
           должен иметь ненулевую длину.

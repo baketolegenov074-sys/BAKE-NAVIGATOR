@@ -12,6 +12,8 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -91,13 +93,33 @@ class ValhallaRoutingBridge(
                         require(tileFile.isAbsolute && tileFile.isFile) {
                             "Valhalla tile extract was not found: $tilePath"
                         }
+                        val expectedSize = call.argument<Number>("expectedSize")?.toLong()
+                            ?: error("Expected Valhalla archive size is missing")
+                        val expectedSha256 = call.argument<String>("expectedSha256")?.lowercase()
+                            ?: error("Expected Valhalla archive SHA-256 is missing")
+                        require(tileFile.length() == expectedSize) {
+                            "Valhalla archive size mismatch; cached graph must be refreshed"
+                        }
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        FileInputStream(tileFile).use { input ->
+                            val buffer = ByteArray(1024 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                digest.update(buffer, 0, count)
+                            }
+                        }
+                        val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                        require(actualSha256 == expectedSha256) {
+                            "Valhalla archive SHA-256 mismatch; stale cached graph rejected"
+                        }
                         val activeEngine = engine
-                        if (activeEngine == null || initializedTilePath != tileFile.absolutePath) {
+                        if (activeEngine == null || initializedTilePath != "${tileFile.absolutePath}:$actualSha256") {
                             val config = ValhallaConfigFactory.usingTileExtract(tileFile.absolutePath)
                             val newEngine = Valhalla(appContext, config)
                             val oldEngine = engine
                             engine = newEngine
-                            initializedTilePath = tileFile.absolutePath
+                            initializedTilePath = "${tileFile.absolutePath}:$actualSha256"
                             oldEngine?.close()
                         }
                         postSuccess(result, mapOf("ready" to true))
@@ -128,7 +150,7 @@ class ValhallaRoutingBridge(
                             .put(JSONObject().put("lat", endLat).put("lon", endLon).put("type", "break"))
                         val costingOptions = JSONObject()
                         if (costing == "auto") {
-                            costingOptions.put("auto", JSONObject())
+                            costingOptions.put("auto", JSONObject().put("service_penalty", 60).put("alley_factor", 5.0))
                         } else {
                             costingOptions.put("pedestrian", JSONObject())
                         }
