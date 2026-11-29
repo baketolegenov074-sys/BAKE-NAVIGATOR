@@ -6497,62 +6497,78 @@ _navigationMatchedLocation = null;
   // Keep full route geometry for rerouting; render only the untraveled tail.
   List<LatLng> _remainingRoutePoints() {
     if (!_navigationActive || _routePoints.length < 2) return _routePoints;
-    if (_routeCumulativeMeters.length == _routePoints.length &&
-        _routeCumulativeMeters.isNotEmpty) {
-      final progress = _navigationProgressMeters
-          .clamp(0.0, _routeCumulativeMeters.last)
-          .toDouble();
-      var index = 0;
-      while (index < _routePoints.length - 2 &&
-          _routeCumulativeMeters[index + 1] < progress) {
-        index++;
+
+    final p = _navigationMatchedLocation ?? _currentLocation;
+    if (p == null) {
+      if (_routeCumulativeMeters.length == _routePoints.length &&
+          _routeCumulativeMeters.isNotEmpty) {
+        final progress = _navigationProgressMeters
+            .clamp(0.0, _routeCumulativeMeters.last)
+            .toDouble();
+        var index = 0;
+        while (index < _routePoints.length - 2 &&
+            _routeCumulativeMeters[index + 1] < progress) {
+          index++;
+        }
+        final segmentLength =
+            _routeCumulativeMeters[index + 1] - _routeCumulativeMeters[index];
+        final t = segmentLength <= 0
+            ? 0.0
+            : ((progress - _routeCumulativeMeters[index]) / segmentLength)
+                .clamp(0.0, 1.0)
+                .toDouble();
+        final a = _routePoints[index];
+        final b = _routePoints[index + 1];
+        final projected = LatLng(
+          a.latitude + (b.latitude - a.latitude) * t,
+          a.longitude + (b.longitude - a.longitude) * t,
+        );
+        return <LatLng>[projected, ..._routePoints.skip(index + 1)];
       }
-      final segmentLength =
-          _routeCumulativeMeters[index + 1] - _routeCumulativeMeters[index];
-      final t = segmentLength <= 0
-          ? 0.0
-          : ((progress - _routeCumulativeMeters[index]) / segmentLength)
-              .clamp(0.0, 1.0)
-              .toDouble();
-      final a = _routePoints[index];
-      final b = _routePoints[index + 1];
-      final projected = LatLng(
-        a.latitude + (b.latitude - a.latitude) * t,
-        a.longitude + (b.longitude - a.longitude) * t,
-      );
-      return <LatLng>[projected, ..._routePoints.skip(index + 1)];
+      return _routePoints;
     }
-    if (_currentLocation == null) return _routePoints;
-    final p = _navigationMatchedLocation ?? _currentLocation!;
+
+    // Project the current matched GPS position onto the nearest route segment.
+    // Do not derive the visible tail from progress meters: stale progress can
+    // place its first point far ahead and draw a diagonal across nearby blocks.
     const latScale = 110540.0;
     final lonScale = 111320.0 * math.cos(p.latitude * math.pi / 180);
-    final px = p.longitude * lonScale, py = p.latitude * latScale;
-    final first = _routeProgressSegmentIndex.clamp(0, _routePoints.length - 2).toInt();
-    var bestD2 = double.infinity, bestI = first, bestT = 0.0;
-    for (var i = first; i < _routePoints.length - 1; i++) {
-      final a = _routePoints[i], b = _routePoints[i + 1];
-      final ax = a.longitude * lonScale, ay = a.latitude * latScale;
+    final px = p.longitude * lonScale;
+    final py = p.latitude * latScale;
+    var bestD2 = double.infinity;
+    var bestI = 0;
+    var bestT = 0.0;
+    for (var i = 0; i < _routePoints.length - 1; i++) {
+      final a = _routePoints[i];
+      final b = _routePoints[i + 1];
+      final ax = a.longitude * lonScale;
+      final ay = a.latitude * latScale;
       final dx = (b.longitude - a.longitude) * lonScale;
       final dy = (b.latitude - a.latitude) * latScale;
       final len2 = dx * dx + dy * dy;
-      final t = len2 == 0 ? 0.0 : (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0).toDouble();
-      final ex = px - (ax + t * dx), ey = py - (ay + t * dy);
+      final t = len2 == 0
+          ? 0.0
+          : (((px - ax) * dx + (py - ay) * dy) / len2)
+              .clamp(0.0, 1.0)
+              .toDouble();
+      final ex = px - (ax + t * dx);
+      final ey = py - (ay + t * dy);
       final d2 = ex * ex + ey * ey;
-      if (d2 < bestD2) { bestD2 = d2; bestI = i; bestT = t; }
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestI = i;
+        bestT = t;
+      }
     }
-    // Never restore the complete route because GPS briefly drifts away.
-    // The monotonic segment anchor is safer than drawing already-driven roads.
-    if (bestD2 > 10000) {
-      final index = _routeProgressSegmentIndex
-          .clamp(0, _routePoints.length - 2)
-          .toInt();
-      return <LatLng>[_routePoints[index], ..._routePoints.skip(index + 1)];
-    }
-    if (bestI > _routeProgressSegmentIndex) _routeProgressSegmentIndex = bestI;
-    final a = _routePoints[bestI], b = _routePoints[bestI + 1];
-    final projected = LatLng(a.latitude + (b.latitude-a.latitude)*bestT, a.longitude + (b.longitude-a.longitude)*bestT);
-    final result = <LatLng>[projected]..addAll(_routePoints.skip(bestI + 1));
-    return result.length > 1 ? result : <LatLng>[projected, _routePoints.last];
+
+    _routeProgressSegmentIndex = bestI;
+    final a = _routePoints[bestI];
+    final b = _routePoints[bestI + 1];
+    final projected = LatLng(
+      a.latitude + (b.latitude - a.latitude) * bestT,
+      a.longitude + (b.longitude - a.longitude) * bestT,
+    );
+    return <LatLng>[projected, ..._routePoints.skip(bestI + 1)];
   }
 
   String _routeDirectionCueText() {
@@ -10284,7 +10300,7 @@ _navigationMatchedLocation = null;
                     keepBuffer: 2,
                     panBuffer: 0,
                   ),
-                if (_routeAlternatives.length > 1)
+                if (!_navigationActive && _routeAlternatives.length > 1)
                   PolylineLayer(
                     simplificationTolerance: 0.0,
                     polylines: [
