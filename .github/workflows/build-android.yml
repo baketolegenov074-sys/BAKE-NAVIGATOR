@@ -16,6 +16,7 @@ on:
       - fix/address-gps-route-reset
     paths-ignore:
       - .github/workflows/build-shymkent-offline-map.yml
+      - .github/workflows/build-android.yml
 
 permissions:
   contents: write
