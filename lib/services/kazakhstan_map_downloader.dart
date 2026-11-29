@@ -33,7 +33,7 @@ class KazakhstanMapRelease {
 
 class KazakhstanMapDownloader {
   static const _releaseApi =
-      'https://api.github.com/repos/baketolegenov074-sys/BAKE-NAVIGATOR/releases/tags/kazakhstan-map-latest';
+      'https://api.github.com/repos/baketolegenov074-sys/BAKE-NAVIGATOR/releases/tags/shymkent-map-latest';
 
   Future<KazakhstanMapRelease> fetchLatestRelease() async {
     final response = await http.get(
@@ -57,7 +57,7 @@ class KazakhstanMapDownloader {
     final assets = rawAssets
         .where((item) =>
             (item['name'] as String? ?? '')
-                .startsWith('kazakhstan.mbtiles.part-'))
+                .trim() == 'shymkent.mbtiles')
         .map((item) {
           final digest = (item['digest'] as String? ?? '');
           if (!digest.startsWith('sha256:')) {
@@ -74,12 +74,12 @@ class KazakhstanMapDownloader {
       ..sort((a, b) => a.name.compareTo(b.name));
 
     if (assets.isEmpty) {
-      throw const FormatException('В публикации не найдены части карты Казахстана.');
+      throw const FormatException('В публикации не найдена офлайн-карта Шымкента.');
     }
     for (var i = 0; i < assets.length; i++) {
-      final expected = 'kazakhstan.mbtiles.part-${i.toString().padLeft(2, '0')}';
+      final expected = 'shymkent.mbtiles';
       if (assets[i].name != expected || assets[i].size <= 0) {
-        throw const FormatException('Неполный или неверно упорядоченный пакет карты.');
+        throw const FormatException('Файл карты Шымкента повреждён или имеет неверный размер.');
       }
     }
 
@@ -136,7 +136,7 @@ class KazakhstanMapDownloader {
       onProgress(
         completedBytes,
         release.totalBytes,
-        'Загрузка части ${index + 1} из ${release.assets.length}',
+        'Загрузка офлайн-карты Шымкента',
       );
 
       final client = http.Client();
@@ -149,7 +149,7 @@ class KazakhstanMapDownloader {
         );
         if (response.statusCode != 200) {
           throw HttpException(
-            'Ошибка загрузки части ${index + 1}: HTTP ${response.statusCode}.',
+            'Ошибка загрузки карты Шымкента: HTTP ${response.statusCode}.',
           );
         }
 
@@ -175,7 +175,7 @@ class KazakhstanMapDownloader {
         }
 
         if (partBytes != asset.size || await chunk.length() != asset.size) {
-          throw HttpException('Размер части ${index + 1} не совпадает с ожидаемым.');
+          throw HttpException('Размер файла карты Шымкента не совпадает с ожидаемым.');
         }
         final digest = await sha256.bind(chunk.openRead()).first;
         if (digest.toString().toLowerCase() != asset.sha256) {
@@ -199,7 +199,7 @@ class KazakhstanMapDownloader {
       onProgress(
         completedBytes,
         release.totalBytes,
-        'Часть ${index + 1} из ${release.assets.length} проверена',
+        'Карта Шымкента проверена',
       );
     }
 
@@ -233,7 +233,7 @@ class KazakhstanMapDownloader {
     onProgress(
       release.totalBytes,
       release.totalBytes,
-      'Файл карты загружен и собран',
+      'Офлайн-карта Шымкента загружена и собрана',
     );
     return destination.path;
   }
