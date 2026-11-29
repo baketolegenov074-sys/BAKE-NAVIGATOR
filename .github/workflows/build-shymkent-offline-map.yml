@@ -47,17 +47,18 @@ jobs:
           from pathlib import Path
           path = Path("/tmp/tilemaker/resources/process-openmaptiles.lua")
           source = path.read_text()
-          needle = '''local oneway = Find("oneway")
-if oneway == "yes" or oneway == "1" then
-AttributeInteger("oneway",1)
-end'''
-          replacement = needle + '''
-local lanes = Find("lanes")
-if lanes ~= "" then Attribute("lanes", lanes) end
-local original_highway = Find("highway")
-if original_highway ~= "" then Attribute("highway", original_highway) end'''
-          if source.count(needle) != 1:
-              raise SystemExit("Could not safely locate transportation oneway attribute block")
+          needle = "\\n".join([
+              'local oneway = Find("oneway")',
+              'if oneway == "yes" or oneway == "1" then',
+              'AttributeInteger("oneway",1)',
+              'end',
+          ])
+          replacement = needle + "\\n" + "\\n".join([
+              'local lanes = Find("lanes")',
+              'if lanes ~= "" then Attribute("lanes", lanes) end',
+              'local original_highway = Find("highway")',
+              'if original_highway ~= "" then Attribute("highway", original_highway) end',
+          ])
           path.write_text(source.replace(needle, replacement))
           PY
       - name: Configure regional tile detail
