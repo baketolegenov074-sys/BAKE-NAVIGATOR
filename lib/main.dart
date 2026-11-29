@@ -5735,6 +5735,16 @@ _navigationMatchedLocation = null;
       _headingUpResumeTimer = null;
       _roadReportRetryTimer?.cancel();
       _roadReportRetryTimer = null;
+      // Keep the Android foreground GPS subscription alive while an
+      // active navigation session is running in the background. Stopping it
+      // here cancels the service-backed stream and creates a location gap
+      // when the app is resumed. A detached widget must always release GPS.
+      if (_navigationActive && state != AppLifecycleState.detached) {
+        _recordGpsDiagnostic(
+          event: 'STREAM_KEEP',
+          detail: 'Active navigation GPS retained during app_${state.name}',
+        );
+      } else {
         unawaited(_stopLiveLocationUpdates(reason: 'app_${state.name}'));
       }
     }
