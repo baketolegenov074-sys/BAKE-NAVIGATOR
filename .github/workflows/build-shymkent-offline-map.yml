@@ -58,6 +58,37 @@ jobs:
           osmium tags-filter --output output/highway-ways.osm.pbf shymkent-region.osm.pbf w/highway
           test -s output/highway-ways.osm.pbf
           test "$(stat -c%s output/highway-ways.osm.pbf)" -gt 1000000
+          osmium tags-filter --output output/shymkent-search-features.osm.pbf shymkent-region.osm.pbf \
+            nwr/name nwr/name:ru nwr/name:kk nwr/name:en nwr/name:latin \
+            nwr/official_name nwr/official_name:ru nwr/official_name:kk \
+            nwr/short_name nwr/alt_name nwr/alt_name:ru nwr/alt_name:kk \
+            nwr/loc_name nwr/old_name nwr/int_name nwr/brand nwr/brand:ru \
+            nwr/operator nwr/ref nwr/highway \
+            nwr/amenity nwr/shop nwr/healthcare nwr/healthcare:speciality \
+            nwr/speciality nwr/tourism nwr/leisure nwr/office \
+            nwr/landuse=retail nwr/building=retail nwr/building=school \
+            nwr/public_transport nwr/railway nwr/natural nwr/historic \
+            nwr/addr:housenumber nwr/addr:street nwr/addr:place \
+            nwr/addr:suburb nwr/addr:district nwr/addr:city \
+            nwr/addr:postcode nwr/addr:full
+          osmium export --output-format=geojsonseq --format-option=print_record_separator=false \
+            --output=output/shymkent-search.geojsonseq output/shymkent-search-features.osm.pbf
+          python3 scripts/build_shymkent_search_index.py \
+            --input output/shymkent-search.geojsonseq \
+            --output output/shymkent_search.json.gz
+          gzip -t output/shymkent_search.json.gz
+          python3 - <<'PY'
+          import gzip, json
+          from pathlib import Path
+          with gzip.open("output/shymkent_search.json.gz", "rt", encoding="utf-8") as source:
+              index = json.load(source)
+          items = index.get("items", [])
+          streets = sum(item.get("kind") == "street" for item in items)
+          addresses = sum(item.get("kind") in ("address", "entrance") for item in items)
+          if not items or streets == 0:
+              raise SystemExit(f"Search index incomplete: {len(items)} records, {streets} streets, {addresses} addresses")
+          print(f"Search index: {len(items)} records; {streets} streets; {addresses} addresses")
+          PY
           SOURCE_SHA="$(sha256sum kazakhstan-latest.osm.pbf | cut -d' ' -f1)"
           REGION_SHA="$(sha256sum shymkent-region.osm.pbf | cut -d' ' -f1)"
           printf '%s  kazakhstan-latest.osm.pbf\n%s  shymkent-region.osm.pbf\n' "$SOURCE_SHA" "$REGION_SHA" > output/output-source-sha256.txt
@@ -198,6 +229,7 @@ jobs:
           path: |
             output/shymkent.mbtiles
             output/shymkent-city.mbtiles
+            output/shymkent_search.json.gz
             output/shymkent-valhalla.tar
             output/SHA256SUMS.txt
             output/sample-route.json
@@ -218,7 +250,7 @@ jobs:
           while IFS= read -r asset; do
             gh release delete-asset "$TAG" "$asset" --yes
           done < <(gh release view "$TAG" --json assets -q '.assets[].name | select(startswith("kazakhstan.mbtiles.part-"))')
-          gh release upload "$TAG" output/map-parts/kazakhstan.mbtiles.part-* output/shymkent-city.mbtiles output/source-manifest.json --clobber
+          gh release upload "$TAG" output/map-parts/kazakhstan.mbtiles.part-* output/shymkent-city.mbtiles output/shymkent_search.json.gz output/source-manifest.json --clobber
           SOURCE_SHA="$(jq -r .source_pbf_sha256 output/source-manifest.json)"
           REGION_SHA="$(jq -r .regional_pbf_sha256 output/source-manifest.json)"
           gh release edit "$TAG" --title "BAKE Navigator — Shymkent and Turkistan regional vector map" --notes "OSM bbox 68.50,41.20,70.80,43.50; zoom 5–16. Kazakhstan PBF SHA-256: $SOURCE_SHA; regional extract SHA-256: $REGION_SHA. Matching Valhalla graph is built from the exact same regional extract. © OpenStreetMap contributors, ODbL."

@@ -26,94 +26,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Build bundled offline Shymkent address and POI index
+      - name: Download address and POI index from the matching OSM snapshot
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y osmium-tool
-          OUTPUT="kazakhstan-latest.osm.pbf"
-          TEMP="kazakhstan-latest.download.osm.pbf"
-          SOURCES=(
-            "https://download.geofabrik.de/asia/kazakhstan-latest.osm.pbf"
-            "https://data.bbbike.org/osm/pbf/region/asia/kazakhstan.osm.pbf"
-          )
-          downloaded=false
-          rm -f "$TEMP" "$OUTPUT"
-          for source in "${SOURCES[@]}"; do
-            echo "Trying OSM source: ${source}"
-            if curl --fail --location --silent --show-error \
-              --retry 2 --retry-all-errors --retry-delay 5 \
-              --connect-timeout 30 --max-time 1800 \
-              "${source}" --output "$TEMP"; then
-              if test -s "$TEMP" && osmium fileinfo "$TEMP"; then
-                mv "$TEMP" "$OUTPUT"
-                downloaded=true
-                echo "Validated Kazakhstan OSM PBF downloaded from ${source}"
-                break
-              fi
-              echo "Downloaded OSM file failed validation."
-            else
-              echo "OSM source unavailable; trying next mirror."
-            fi
-            rm -f "$TEMP"
-          done
-          if [ "$downloaded" != true ]; then
-            echo "::error::No valid Kazakhstan OSM source was reachable (Geofabrik and BBBike failed)."
-            exit 1
-          fi
-          osmium extract \
-            --bbox 68.50,41.20,70.80,43.50 \
-            --strategy smart \
-            --output shymkent-search.osm.pbf \
-            "$OUTPUT"
-          osmium tags-filter \
-            --output shymkent-search-features.osm.pbf \
-            shymkent-search.osm.pbf \
-            nwr/name nwr/name:ru nwr/name:kk nwr/name:en nwr/name:latin \
-            nwr/official_name nwr/official_name:ru nwr/official_name:kk \
-            nwr/short_name nwr/alt_name nwr/alt_name:ru nwr/alt_name:kk \
-            nwr/loc_name nwr/old_name nwr/int_name nwr/brand nwr/brand:ru \
-            nwr/operator nwr/ref nwr/highway \
-            nwr/amenity nwr/shop nwr/healthcare nwr/healthcare:speciality \
-            nwr/speciality nwr/tourism nwr/leisure nwr/office \
-            nwr/landuse=retail nwr/building=retail nwr/building=school \
-            nwr/public_transport nwr/railway nwr/natural nwr/historic \
-            nwr/addr:housenumber nwr/addr:street nwr/addr:place \
-            nwr/addr:suburb nwr/addr:district nwr/addr:city \
-            nwr/addr:postcode nwr/addr:full
-          osmium export \
-            --output-format=geojsonseq \
-            --format-option=print_record_separator=false \
-            --output=shymkent-search.geojsonseq \
-            shymkent-search-features.osm.pbf
-          python3 scripts/build_shymkent_search_index.py \
-            --input shymkent-search.geojsonseq \
-            --output assets/data/shymkent_search.json.gz
-          test -s assets/data/shymkent_search.json.gz
-          gzip -t assets/data/shymkent_search.json.gz
+          mkdir -p assets/data
+          TEMP=assets/data/shymkent_search.json.gz.download
+          rm -f "$TEMP"
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 \
+            "https://github.com/baketolegenov074-sys/BAKE-NAVIGATOR/releases/download/kazakhstan-map-latest/shymkent_search.json.gz" \
+            --output "$TEMP"
+          gzip -t "$TEMP"
           python3 - <<'PY'
-          import gzip
-          import json
+          import gzip, json
           from pathlib import Path
-
-          path = Path("assets/data/shymkent_search.json.gz")
+          path = Path("assets/data/shymkent_search.json.gz.download")
           with gzip.open(path, "rt", encoding="utf-8") as source:
               index = json.load(source)
           items = index.get("items", [])
           streets = sum(item.get("kind") == "street" for item in items)
           addresses = sum(item.get("kind") in ("address", "entrance") for item in items)
           if not items or streets == 0:
-              raise SystemExit(
-                  f"Offline search index is incomplete: {len(items)} records, "
-                  f"{streets} named streets, {addresses} addresses"
-              )
-          print(
-              f"Offline search validated: {len(items)} records; "
-              f"{streets} named streets; {addresses} addresses"
-          )
+              raise SystemExit(f"Published search index incomplete: {len(items)} records, {streets} streets")
+          print(f"Shared OSM search index: {len(items)} records; {streets} streets; {addresses} addresses")
+          path.replace("assets/data/shymkent_search.json.gz")
           PY
-          ls -lh assets/data/shymkent_search.json.gz
 
       - name: Validate OpenMapTiles source schema and Cyrillic glyphs
         shell: bash
