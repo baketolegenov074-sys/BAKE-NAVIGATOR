@@ -2174,8 +2174,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       );
     }
   }
-  // Keep the complete Valhalla/OSRM geometry. Round only pronounced joints
-  // with one conservative Chaikin pass; route progress continues using raw points.
   // Keep the exact road-network geometry for rendering. GPS road matching,
   // navigation progress and voice guidance remain independent of this method.
   List<LatLng> _simplifyRouteForDisplay(List<LatLng> points) => points;
@@ -10047,8 +10045,7 @@ _navigationMatchedLocation = null;
   @override
   Widget build(BuildContext context) {
     final visibleRoutePoints = _simplifyRouteForDisplay(_remainingRoutePoints());
-    // Alternative previews use the same conservative corner rounding as the
-    // selected primary route; raw geometry remains the source for navigation.
+    // Alternative previews retain their original road-network geometry too.
     final simplifiedAlternativeRoutePoints = _cachedAlternativeHitTestPoints();
     final visibleRoadAlerts = _roadAlertsVisibleOnMap();
     final markers = <Marker>[
