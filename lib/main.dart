@@ -2158,59 +2158,36 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   // Keep the complete Valhalla/OSRM geometry. Round only pronounced joints
   // with one conservative Chaikin pass; route progress continues using raw points.
   List<LatLng> _simplifyRouteForDisplay(List<LatLng> points) {
-    if (points.length < 3) return points;
+    if (points.length < 2) return points;
 
-    const cornerThresholdRadians = 0.2094395102; // 12 degrees
-    const beforeCorner = 0.85;
-    const afterCorner = 0.15;
-    final result = <LatLng>[points.first];
-
-    for (var i = 1; i < points.length - 1; i++) {
-      final previous = points[i - 1];
-      final current = points[i];
-      final next = points[i + 1];
-
-      final latitudeScale = 110540.0;
-      final longitudeScale =
-          111320.0 * math.cos(current.latitude * math.pi / 180);
-      final incomingX = (current.longitude - previous.longitude) * longitudeScale;
-      final incomingY = (current.latitude - previous.latitude) * latitudeScale;
-      final outgoingX = (next.longitude - current.longitude) * longitudeScale;
-      final outgoingY = (next.latitude - current.latitude) * latitudeScale;
-      final incomingLength = math.sqrt(
-        incomingX * incomingX + incomingY * incomingY,
+    final uniquePoints = <LatLng>[points.first];
+    for (final point in points.skip(1)) {
+      final previous = uniquePoints.last;
+      final distance = Geolocator.distanceBetween(
+        previous.latitude,
+        previous.longitude,
+        point.latitude,
+        point.longitude,
       );
-      final outgoingLength = math.sqrt(
-        outgoingX * outgoingX + outgoingY * outgoingY,
-      );
-
-      if (incomingLength < 0.01 || outgoingLength < 0.01) {
-        result.add(current);
-        continue;
-      }
-
-      final cosine = ((incomingX * outgoingX + incomingY * outgoingY) /
-              (incomingLength * outgoingLength))
-          .clamp(-1.0, 1.0)
-          .toDouble();
-      final turnAngle = math.acos(cosine);
-      if (turnAngle <= cornerThresholdRadians) {
-        result.add(current);
-        continue;
-      }
-
-      // Chaikin Q/R points stay close to the original road vertex.
-      result.add(LatLng(
-        previous.latitude * beforeCorner + current.latitude * afterCorner,
-        previous.longitude * beforeCorner + current.longitude * afterCorner,
-      ));
-      result.add(LatLng(
-        current.latitude * afterCorner + next.latitude * beforeCorner,
-        current.longitude * afterCorner + next.longitude * beforeCorner,
-      ));
+      if (distance >= 1.0) uniquePoints.add(point);
     }
 
-    result.add(points.last);
+    if (uniquePoints.length < 2) return uniquePoints;
+
+    final result = <LatLng>[uniquePoints.first];
+    for (var i = 0; i < uniquePoints.length - 1; i++) {
+      final p0 = uniquePoints[i];
+      final p1 = uniquePoints[i + 1];
+      result.add(LatLng(
+        0.85 * p0.latitude + 0.15 * p1.latitude,
+        0.85 * p0.longitude + 0.15 * p1.longitude,
+      ));
+      result.add(LatLng(
+        0.15 * p0.latitude + 0.85 * p1.latitude,
+        0.15 * p0.longitude + 0.85 * p1.longitude,
+      ));
+    }
+    result.add(uniquePoints.last);
     return result;
   }
 
