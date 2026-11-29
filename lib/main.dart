@@ -3467,31 +3467,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     ).listen(
       (position) {
         if (!mounted) return;
-        final point = LatLng(position.latitude, position.longitude);
-        final previousFixTime = _lastProcessedGpsFixTimestamp;
-        final previousFixPoint = _lastProcessedGpsFixPoint;
-        if (previousFixTime != null && position.timestamp.isBefore(previousFixTime)) {
-          _recordGpsDiagnostic(
-            event: 'GPS_OUT_OF_ORDER_IGNORED',
-            detail: 'Старый GPS-фикс ${position.timestamp.toIso8601String()} пришёл после ${previousFixTime.toIso8601String()}.',
-          );
-          return;
-        }
-        if (previousFixTime != null &&
-            position.timestamp.isAtSameMomentAs(previousFixTime) &&
-            previousFixPoint != null &&
-            Geolocator.distanceBetween(
-              previousFixPoint.latitude,
-              previousFixPoint.longitude,
-              point.latitude,
-              point.longitude,
-            ) <= 0.75) {
-          _recordGpsDiagnostic(
-            event: 'GPS_DUPLICATE_IGNORED',
-            detail: 'Повторный фикс с тем же временем и координатами (порог 0,75 м).',
-          );
-          return;
-        }
         if (!receivedReplacementFix) {
           receivedReplacementFix = true;
           handoverTimeout?.cancel();
@@ -3523,6 +3498,31 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
               }
             }());
           }
+        }
+        final point = LatLng(position.latitude, position.longitude);
+        final previousFixTime = _lastProcessedGpsFixTimestamp;
+        final previousFixPoint = _lastProcessedGpsFixPoint;
+        if (previousFixTime != null && position.timestamp.isBefore(previousFixTime)) {
+          _recordGpsDiagnostic(
+            event: 'GPS_OUT_OF_ORDER_IGNORED',
+            detail: 'Старый GPS-фикс ${position.timestamp.toIso8601String()} пришёл после ${previousFixTime.toIso8601String()}.',
+          );
+          return;
+        }
+        if (previousFixTime != null &&
+            position.timestamp.isAtSameMomentAs(previousFixTime) &&
+            previousFixPoint != null &&
+            Geolocator.distanceBetween(
+              previousFixPoint.latitude,
+              previousFixPoint.longitude,
+              point.latitude,
+              point.longitude,
+            ) <= 0.75) {
+          _recordGpsDiagnostic(
+            event: 'GPS_DUPLICATE_IGNORED',
+            detail: 'Повторный фикс с тем же временем и координатами (порог 0,75 м).',
+          );
+          return;
         }
         _lastProcessedGpsFixTimestamp = position.timestamp;
         _lastProcessedGpsFixPoint = point;
