@@ -42,6 +42,14 @@ bool _isExpectedVectorTileCancellation(Object error, StackTrace? stackTrace) {
       trace.contains('vector_map_tiles/src/raster/tile_loader.dart');
 }
 
+void _recordCancellationContext(String source, Object error, StackTrace stackTrace) {
+  if (error.runtimeType.toString() != 'CancellationException') return;
+  unawaited(AppDiagnosticsScreen.recordTripEvent(
+    'CancellationException: контекст',
+    'Источник: $source\n${stackTrace.toString()}',
+  ));
+}
+
 class _ResilientVectorTileProvider implements VectorTileProvider {
   _ResilientVectorTileProvider(
     this._delegate, {
@@ -359,6 +367,7 @@ void main() {
     )) {
       return;
     }
+    _recordCancellationContext('FlutterError.onError', details.exception, details.stack ?? StackTrace.current);
     FlutterError.presentError(details);
     unawaited(AppDiagnosticsScreen.recordTripRuntimeError('Flutter', details.exception));
     unawaited(AppDiagnosticsScreen.recordStartupRuntimeError('Flutter', details.exception));
@@ -368,6 +377,7 @@ void main() {
     if (_isExpectedVectorTileCancellation(error, stackTrace)) {
       return true;
     }
+    _recordCancellationContext('PlatformDispatcher.onError', error, stackTrace);
     unawaited(AppDiagnosticsScreen.recordTripRuntimeError('Platform', error));
     unawaited(AppDiagnosticsScreen.recordStartupRuntimeError('Platform', error));
     MapStartupDiagnostics.instance.recordError('Platform', error, stackTrace);
@@ -1057,6 +1067,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   LatLng? _navigationFixMatchedLocation;
   DateTime? _navigationFixTimestamp;
   DateTime? _lastRawGpsFixTimestamp;
+  DateTime? _lastProcessedGpsFixTimestamp;
+  LatLng? _lastProcessedGpsFixPoint;
   double _navigationFixSpeedMetersPerSecond = 0;
   int _navigationFixSegmentIndex = 0;
   double _navigationFixSegmentT = 0;
@@ -1553,18 +1565,27 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   }
 
   String _localizedStepRoadName(Map<String, dynamic> step) {
-    final keys = _normalizeNavigationLanguage(_navigationLanguage) == 'kk-KZ'
+    final language = _normalizeNavigationLanguage(_navigationLanguage);
+    final keys = language == 'kk-KZ'
         ? const ['name:kk', 'name_kk', 'name:kk-KZ', 'name_kk_KZ', 'street_name:kk']
-        : _normalizeNavigationLanguage(_navigationLanguage) == 'en-US'
+        : language == 'en-US'
             ? const ['name:en', 'name_en', 'street_name:en']
             : const ['name:ru', 'name_ru', 'street_name:ru'];
     for (final key in keys) {
       final value = step[key]?.toString().trim() ?? '';
       if (value.isNotEmpty) return value;
     }
+    final explicitStreetName = step['street_name']?.toString().trim() ?? '';
+    if (explicitStreetName.isNotEmpty && language != 'kk-KZ') return explicitStreetName;
+    final streetNames = step['street_names'];
+    if (streetNames is List && streetNames.isNotEmpty && language != 'kk-KZ') {
+      final value = streetNames.map((item) => item.toString().trim())
+          .firstWhere((item) => item.isNotEmpty, orElse: () => '');
+      if (value.isNotEmpty) return value;
+    }
     // A generic OSM "name" is not language-tagged. In Kazakh mode it may
     // contain Russian-only text, so omit it rather than mixing languages.
-    if (_normalizeNavigationLanguage(_navigationLanguage) == 'kk-KZ') return '';
+    if (language == 'kk-KZ') return '';
     return (step['name']?.toString() ?? '').trim();
   }
 
@@ -3355,6 +3376,9 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     final usesAndroidBackgroundService =
         useBackgroundNavigation && defaultTargetPlatform == TargetPlatform.android;
     final previousSubscription = _positionSubscription;
+    final previousSubscriptionMode = _positionSubscriptionBackgroundNavigation;
+    var receivedReplacementFix = false;
+    Timer? handoverTimeout;
 
     // Reuse an already-running stream when its operating mode is unchanged.
     // Replacing it on every locate/recenter/lifecycle callback caused avoidable
@@ -3373,13 +3397,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
 
     if (previousSubscription != null) {
       _recordGpsDiagnostic(
-        event: 'STREAM_CANCEL',
-        detail: 'GPS mode changed; replacing active subscription',
+        event: 'STREAM_HANDOVER_BEGIN',
+        detail: 'Новый GPS-поток запускается до отмены действующего; старый остаётся активным до первого нового фикса.',
       );
     }
-    _positionSubscription = null;
-    _positionSubscriptionBackgroundNavigation = null;
-    await previousSubscription?.cancel();
     if (!mounted) return;
 
     final firstFix = Completer<void>();
@@ -3425,12 +3446,67 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     ).listen(
       (position) {
         if (!mounted) return;
+        if (!receivedReplacementFix) {
+          receivedReplacementFix = true;
+          handoverTimeout?.cancel();
+          if (previousSubscription != null) {
+            _recordGpsDiagnostic(
+              event: 'STREAM_HANDOVER_FIX',
+              position: position,
+              detail: 'Первый фикс нового GPS-потока получен; отменяем предыдущий поток.',
+            );
+            unawaited(() async {
+              try {
+                await previousSubscription.cancel();
+                _recordGpsDiagnostic(
+                  event: 'STREAM_HANDOVER_COMPLETE',
+                  detail: 'Предыдущий GPS-поток отменён после первого фикса нового потока.',
+                );
+              } catch (error) {
+                _recordGpsDiagnostic(
+                  event: 'STREAM_HANDOVER_CANCEL_ERROR',
+                  detail: '${error.runtimeType}: $error',
+                );
+                unawaited(AppDiagnosticsScreen.recordTripEvent(
+                  'Ошибка передачи GPS-потока',
+                  '${error.runtimeType}: $error',
+                ));
+              }
+            }());
+          }
+        }
+        final point = LatLng(position.latitude, position.longitude);
+        final previousFixTime = _lastProcessedGpsFixTimestamp;
+        final previousFixPoint = _lastProcessedGpsFixPoint;
+        if (previousFixTime != null && position.timestamp.isBefore(previousFixTime)) {
+          _recordGpsDiagnostic(
+            event: 'GPS_OUT_OF_ORDER_IGNORED',
+            detail: 'Старый GPS-фикс ${position.timestamp.toIso8601String()} пришёл после ${previousFixTime.toIso8601String()}.',
+          );
+          return;
+        }
+        if (previousFixTime != null &&
+            position.timestamp.isAtSameMomentAs(previousFixTime) &&
+            previousFixPoint != null &&
+            Geolocator.distanceBetween(
+              previousFixPoint.latitude,
+              previousFixPoint.longitude,
+              point.latitude,
+              point.longitude,
+            ) <= 0.75) {
+          _recordGpsDiagnostic(
+            event: 'GPS_DUPLICATE_IGNORED',
+            detail: 'Повторный фикс с тем же временем и координатами (порог 0,75 м).',
+          );
+          return;
+        }
+        _lastProcessedGpsFixTimestamp = position.timestamp;
+        _lastProcessedGpsFixPoint = point;
         _lastRawGpsFixTimestamp = position.timestamp;
         unawaited(AppDiagnosticsScreen.recordTripPosition(position));
         final wasWaitingForNavigationFix =
             _navigationActive && _currentLocation == null;
         _markStartupGpsFix();
-        final point = LatLng(position.latitude, position.longitude);
         final fixAge = DateTime.now().difference(position.timestamp);
         final fixIsUsable = !fixAge.isNegative &&
             fixAge <= const Duration(seconds: 5) &&
@@ -3573,6 +3649,20 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         _checkForOffRoute(position);
       },
       onError: (Object error) {
+        if (!receivedReplacementFix &&
+            previousSubscription != null &&
+            identical(_positionSubscription, newSubscription)) {
+          handoverTimeout?.cancel();
+          _positionSubscription = previousSubscription;
+          _positionSubscriptionBackgroundNavigation = previousSubscriptionMode;
+          _recordGpsDiagnostic(
+            event: 'STREAM_HANDOVER_FALLBACK',
+            detail: 'Новый поток завершился ошибкой до первого фикса; сохранён предыдущий GPS-поток: $error',
+          );
+          if (!firstFix.isCompleted) firstFix.complete();
+          unawaited(newSubscription.cancel());
+          return;
+        }
         unawaited(AppDiagnosticsScreen.recordTripEvent(
           'Ошибка основного GPS-потока',
           '${error.runtimeType}: $error',
@@ -3589,6 +3679,19 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         });
       },
       onDone: () {
+        if (!receivedReplacementFix &&
+            previousSubscription != null &&
+            identical(_positionSubscription, newSubscription)) {
+          handoverTimeout?.cancel();
+          _positionSubscription = previousSubscription;
+          _positionSubscriptionBackgroundNavigation = previousSubscriptionMode;
+          _recordGpsDiagnostic(
+            event: 'STREAM_HANDOVER_FALLBACK',
+            detail: 'Новый поток закрылся до первого фикса; предыдущий GPS-поток сохранён.',
+          );
+          if (!firstFix.isCompleted) firstFix.complete();
+          return;
+        }
         unawaited(AppDiagnosticsScreen.recordTripEvent(
           'Основной GPS-поток остановлен',
           'Geolocator position stream closed.',
@@ -3602,6 +3705,21 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     );
     _positionSubscription = newSubscription;
     _positionSubscriptionBackgroundNavigation = usesAndroidBackgroundService;
+    if (previousSubscription != null) {
+      handoverTimeout = Timer(const Duration(seconds: 8), () {
+        if (receivedReplacementFix ||
+            !mounted ||
+            !identical(_positionSubscription, newSubscription)) return;
+        _positionSubscription = previousSubscription;
+        _positionSubscriptionBackgroundNavigation = previousSubscriptionMode;
+        _recordGpsDiagnostic(
+          event: 'STREAM_HANDOVER_FALLBACK',
+          detail: 'Новый поток не выдал GPS-фикс за 8 секунд; возвращён предыдущий поток.',
+        );
+        if (!firstFix.isCompleted) firstFix.complete();
+        unawaited(newSubscription.cancel());
+      });
+    }
 
     if (waitForFirstFix) {
       await firstFix.future.timeout(
@@ -4923,9 +5041,12 @@ _navigationMatchedLocation = null;
   }
 
   String _instructionText(Map<String, dynamic> step) {
-    final maneuver = step['maneuver'] as Map<String, dynamic>? ?? {};
-    final type = maneuver['type']?.toString() ?? '';
-    final modifier = maneuver['modifier']?.toString() ?? '';
+    final rawManeuver = step['maneuver'];
+    final maneuver = rawManeuver is Map
+        ? Map<String, dynamic>.from(rawManeuver)
+        : <String, dynamic>{};
+    final type = (maneuver['type'] ?? step['maneuver_type'] ?? step['type'])?.toString() ?? '';
+    final modifier = (maneuver['modifier'] ?? step['maneuver_modifier'] ?? step['modifier'])?.toString() ?? '';
     final name = _localizedStepRoadName(step);
     final road = name.isEmpty
         ? ''
@@ -5063,9 +5184,14 @@ _navigationMatchedLocation = null;
       final steps = leg['steps'] as List<dynamic>? ?? [];
       for (final stepValue in steps) {
         final step = stepValue as Map<String, dynamic>;
-        final maneuver = step['maneuver'] as Map<String, dynamic>? ?? {};
-        final location = maneuver['location'] as List<dynamic>?;
-        if (location == null || location.length < 2) continue;
+        final rawManeuver = step['maneuver'];
+        final maneuver = rawManeuver is Map
+            ? Map<String, dynamic>.from(rawManeuver)
+            : <String, dynamic>{};
+        final rawLocation = maneuver['location'] ?? step['maneuver_location'] ?? step['location'];
+        final location = rawLocation is List ? rawLocation : null;
+        if (location == null || location.length < 2 ||
+            location[0] is! num || location[1] is! num) continue;
         final intersections = step['intersections'] as List<dynamic>? ?? const [];
         List<bool> laneGuidance = <bool>[];
         for (final intersection in intersections) {
@@ -5084,8 +5210,8 @@ _navigationMatchedLocation = null;
           ),
           text: _instructionText(step),
           distanceMeters: (step['distance'] as num?)?.toDouble() ?? 0,
-          maneuverType: maneuver['type']?.toString() ?? '',
-          maneuverModifier: maneuver['modifier']?.toString() ?? '',
+          maneuverType: (maneuver['type'] ?? step['maneuver_type'] ?? step['type'])?.toString() ?? '',
+          maneuverModifier: (maneuver['modifier'] ?? step['maneuver_modifier'] ?? step['modifier'])?.toString() ?? '',
           laneGuidance: laneGuidance,
         ));
       }
@@ -5212,6 +5338,7 @@ _navigationMatchedLocation = null;
 
   Future<void> _resetRoutePreview() async {
     if (!mounted) return;
+    _routeRequestGeneration++;
     await _setKeepScreenOn(false);
     _navigationPredictionTimer?.cancel();
     _navigationPredictionTimer = null;
@@ -5245,20 +5372,35 @@ _navigationMatchedLocation = null;
     // Clear the rendered map route and destination annotation immediately.
   }
 
-  Future<void> _finishNavigation() async {
+  Future<void> _finishNavigation({bool arrived = false}) async {
     if (!mounted) return;
+    // Invalidate any reroute or route request that was started before arrival.
+    _routeRequestGeneration++;
     await _setKeepScreenOn(false);
     _navigationPredictionTimer?.cancel();
     _navigationPredictionTimer = null;
     _invalidateQueuedSpeech();
     setState(() {
       _navigationActive = false;
+      _isBuildingRoute = false;
       _routeActionDismissed = true;
       _routeReady = false;
       _navigationAlternativesCleared = true;
       _selectedMapPointAddress = '';
       _routeProgressSegmentIndex = 0;
-_navigationMatchedLocation = null;
+      _navigationMatchedLocation = null;
+      _navigationFixMatchedLocation = null;
+      _navigationFixTimestamp = null;
+      _navigationFixSpeedMetersPerSecond = 0;
+      _navigationFixSegmentIndex = 0;
+      _navigationFixSegmentT = 0;
+      _navigationFixProgressMeters = 0;
+      _navigationProgressMeters = 0;
+      _routeCumulativeMeters = <double>[];
+      _instructionProgressMeters = <double>[];
+      _navigationCursorSnapLocation = null;
+      _navigationCursorSnapBearing = null;
+      _lastRouteLineSyncPoint = null;
       _routePoints = <LatLng>[];
       _routeOrigin = null;
       _destination = null;
@@ -5271,8 +5413,11 @@ _navigationMatchedLocation = null;
       _routeDurationSeconds = null;
       _remainingRouteDistanceMeters.value = null;
       _announcedManeuverStage = 0;
+      _arrivalConfirmationFixes = 0;
       _offRouteSamples = 0;
-      _message = AppLocale.tr('Навигация завершена.');
+      _message = arrived
+          ? AppLocale.pick('Вы прибыли в пункт назначения.', 'Межелі жерге жеттіңіз.', 'You have arrived at your destination.')
+          : AppLocale.tr('Навигация завершена.');
       _searchController.clear();
       _activeConfirmedCameraId = null;
       _activeConfirmedCameraDistance = null;
@@ -5283,7 +5428,13 @@ _navigationMatchedLocation = null;
     await _removeSavedRoutePoint(_savedRouteDestinationKey);
     _lastCameraHeadingDegrees = null;
     _rotateMapCamera(0);
-    // Force map renderer to remove the old blue line and route markers.
+    if (arrived && _voiceMode >= 1) {
+      await _speakText(_localized(
+        'Вы прибыли в пункт назначения.',
+        'Межелі жерге жеттіңіз.',
+        'You have arrived at your destination.',
+      ));
+    }
     await _startLiveLocationUpdates();
   }
 
@@ -6474,7 +6625,15 @@ _navigationMatchedLocation = null;
                 ? 2
                 : (meters >= 350 && meters <= 500 ? 1 : 0));
     if (stage > _announcedManeuverStage) {
+      final previousStage = _announcedManeuverStage;
       _announcedManeuverStage = stage;
+      if (_voiceMode >= 2 && previousStage > 0) {
+        _invalidateQueuedSpeech();
+        unawaited(AppDiagnosticsScreen.recordTripEvent(
+          'Устаревшая голосовая подсказка отменена',
+          'Этап $previousStage заменён актуальным этапом $stage; очередь TTS очищена.',
+        ));
+      }
       unawaited(AppDiagnosticsScreen.recordTripEvent(
         'Этап подсказки манёвра',
         'Этап: $stage; манёвр: ${target.text}; расстояние: ${meters.toStringAsFixed(1)} м; тип: ${target.maneuverType}; направление: ${target.maneuverModifier}; данные полос: ${target.laneGuidance.isEmpty ? 'отсутствуют в маршруте' : target.laneGuidance.map((value) => value ? 'разрешена' : 'не рекомендована').join(', ')}.',
@@ -6529,28 +6688,11 @@ _navigationMatchedLocation = null;
             : meters <= 35);
     if (maneuverPassed) {
       if (_instructionIndex + 1 >= _instructions.length) {
-        _navigationPredictionTimer?.cancel();
-        _navigationPredictionTimer = null;
-        _invalidateQueuedSpeech();
         unawaited(AppDiagnosticsScreen.recordTripEvent(
           'Прибытие в пункт назначения',
           'Прибытие подтверждено двумя актуальными GPS-точками в радиусе 25–40 м от пункта назначения.',
         ));
-        setState(() {
-          _navigationActive = false;
-          _arrivalConfirmationFixes = 0;
-          unawaited(_setKeepScreenOn(false));
-          _routeAlternatives = <Map<String, dynamic>>[];
-          _selectedRouteIndex = 0;
-          _navigationAlternativesCleared = true;
-          _routeActionDismissed = true;
-          _message = AppLocale.pick('Вы прибыли в пункт назначения.', 'Межелі жерге жеттіңіз.', 'You have arrived at your destination.');
-          _searchController.clear();
-        });
-        if (_voiceMode >= 1) {
-          _speakText(_localized('Вы прибыли в пункт назначения.', 'Межелі жерге жеттіңіз.', 'You have arrived at your destination.'));
-        }
-        unawaited(_startLiveLocationUpdates());
+        unawaited(_finishNavigation(arrived: true));
         return;
       }
       _invalidateQueuedSpeech();
