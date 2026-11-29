@@ -1,4 +1,5 @@
 name: Build Shymkent Region Map and Valhalla Data
+# Rebuild missing published city search index, MBTiles and matching Valhalla graph before APK packaging.
 on:
   workflow_dispatch:
   workflow_call:
