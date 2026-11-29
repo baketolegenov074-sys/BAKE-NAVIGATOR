@@ -2155,11 +2155,63 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       );
     }
   }
-  // Diagnostic build: verify the satellite toggle and Esri raster tiles on device.
+  // Keep the complete Valhalla/OSRM geometry. Round only pronounced joints
+  // with one conservative Chaikin pass; route progress continues using raw points.
   List<LatLng> _simplifyRouteForDisplay(List<LatLng> points) {
-    // Valhalla returns complete GeoJSON road geometry with generalize=0.
-    // Preserve every vertex to avoid cutting bends, ramps and parallel roads.
-    return points;
+    if (points.length < 3) return points;
+
+    const cornerThresholdRadians = 0.2094395102; // 12 degrees
+    const beforeCorner = 0.85;
+    const afterCorner = 0.15;
+    final result = <LatLng>[points.first];
+
+    for (var i = 1; i < points.length - 1; i++) {
+      final previous = points[i - 1];
+      final current = points[i];
+      final next = points[i + 1];
+
+      final latitudeScale = 110540.0;
+      final longitudeScale =
+          111320.0 * math.cos(current.latitude * math.pi / 180);
+      final incomingX = (current.longitude - previous.longitude) * longitudeScale;
+      final incomingY = (current.latitude - previous.latitude) * latitudeScale;
+      final outgoingX = (next.longitude - current.longitude) * longitudeScale;
+      final outgoingY = (next.latitude - current.latitude) * latitudeScale;
+      final incomingLength = math.sqrt(
+        incomingX * incomingX + incomingY * incomingY,
+      );
+      final outgoingLength = math.sqrt(
+        outgoingX * outgoingX + outgoingY * outgoingY,
+      );
+
+      if (incomingLength < 0.01 || outgoingLength < 0.01) {
+        result.add(current);
+        continue;
+      }
+
+      final cosine = ((incomingX * outgoingX + incomingY * outgoingY) /
+              (incomingLength * outgoingLength))
+          .clamp(-1.0, 1.0)
+          .toDouble();
+      final turnAngle = math.acos(cosine);
+      if (turnAngle <= cornerThresholdRadians) {
+        result.add(current);
+        continue;
+      }
+
+      // Chaikin Q/R points stay close to the original road vertex.
+      result.add(LatLng(
+        previous.latitude * beforeCorner + current.latitude * afterCorner,
+        previous.longitude * beforeCorner + current.longitude * afterCorner,
+      ));
+      result.add(LatLng(
+        current.latitude * afterCorner + next.latitude * beforeCorner,
+        current.longitude * afterCorner + next.longitude * beforeCorner,
+      ));
+    }
+
+    result.add(points.last);
+    return result;
   }
 
   Future<void> _setKeepScreenOn(bool enabled) async {
@@ -9967,8 +10019,9 @@ _navigationMatchedLocation = null;
 
   @override
   Widget build(BuildContext context) {
-    final visibleRoutePoints = _remainingRoutePoints();
-    // Both renderers draw and hit-test the same cached simplified alternatives.
+    final visibleRoutePoints = _simplifyRouteForDisplay(_remainingRoutePoints());
+    // Alternative previews use the same conservative corner rounding as the
+    // selected primary route; raw geometry remains the source for navigation.
     final simplifiedAlternativeRoutePoints = _cachedAlternativeHitTestPoints();
     final visibleRoadAlerts = _roadAlertsVisibleOnMap();
     final markers = <Marker>[
