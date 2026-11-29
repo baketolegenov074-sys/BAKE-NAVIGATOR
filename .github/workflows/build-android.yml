@@ -499,7 +499,7 @@ jobs:
                   super.configureFlutterEngine(flutterEngine)
                   valhallaBridge = ValhallaRoutingBridge(
                       flutterEngine.dartExecutor.binaryMessenger,
-                      applicationContext
+                      this
                   )
                   screenRecordingBridge = ScreenRecordingBridge(
                       this,
