@@ -14,6 +14,8 @@ on:
   push:
     branches:
       - fix/address-gps-route-reset
+    paths-ignore:
+      - .github/workflows/build-shymkent-offline-map.yml
 
 permissions:
   contents: write
