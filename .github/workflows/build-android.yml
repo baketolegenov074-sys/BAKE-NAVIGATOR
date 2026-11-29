@@ -532,6 +532,23 @@ jobs:
           sudo apt-get install -y build-essential cmake git libboost-all-dev liblua5.3-dev lua5.3 libshp-dev libsqlite3-dev rapidjson-dev sqlite3
           git clone --depth 1 https://github.com/systemed/tilemaker.git /tmp/tilemaker
           make -C /tmp/tilemaker -j2
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("/tmp/tilemaker/resources/process-openmaptiles.lua")
+          source = path.read_text()
+          needle = '''local oneway = Find("oneway")
+if oneway == "yes" or oneway == "1" then
+AttributeInteger("oneway",1)
+end'''
+          replacement = needle + '''
+local lanes = Find("lanes")
+if lanes ~= "" then Attribute("lanes", lanes) end
+local original_highway = Find("highway")
+if original_highway ~= "" then Attribute("highway", original_highway) end'''
+          if source.count(needle) != 1:
+              raise SystemExit("Could not safely locate transportation oneway attribute block")
+          path.write_text(source.replace(needle, replacement))
+          PY
           jq '
             .settings.minzoom = 5
             | .settings.maxzoom = 16

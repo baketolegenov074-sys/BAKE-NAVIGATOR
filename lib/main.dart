@@ -147,7 +147,7 @@ vtr.Theme _buildBakeOfflineVectorTheme() {
         'source': 'openmaptiles',
         'source-layer': 'transportation',
         'minzoom': 13,
-        'filter': ['all', ['in', ['get', 'class'], ['literal', ['trunk', 'primary', 'secondary']]], ['!=', ['get', 'oneway'], 'yes']],
+        'filter': ['all', ['in', ['get', 'class'], ['literal', ['trunk', 'primary', 'secondary']]], ['!=', ['get', 'oneway'], 1]],
         'paint': {'line-color': '#fff7dc', 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 0.6, 16, 1.5], 'line-dasharray': [2, 2], 'line-opacity': 0.9},
       },
       {
@@ -156,7 +156,7 @@ vtr.Theme _buildBakeOfflineVectorTheme() {
         'source': 'openmaptiles',
         'source-layer': 'transportation',
         'minzoom': 14,
-        'filter': ['all', ['in', ['get', 'class'], ['literal', ['trunk', 'primary', 'secondary']]], ['==', ['get', 'oneway'], 'yes']],
+        'filter': ['all', ['in', ['get', 'class'], ['literal', ['trunk', 'primary', 'secondary']]], ['==', ['get', 'oneway'], 1]],
         'layout': {'symbol-placement': 'line', 'text-field': '➤', 'text-font': ['Roboto'], 'text-size': 11, 'symbol-spacing': 100, 'text-keep-upright': false},
         'paint': {'text-color': '#ffffff', 'text-halo-color': '#555555', 'text-halo-width': 1},
       },

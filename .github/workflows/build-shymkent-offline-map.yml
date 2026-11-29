@@ -43,6 +43,23 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/systemed/tilemaker.git /tmp/tilemaker
           make -C /tmp/tilemaker -j2
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("/tmp/tilemaker/resources/process-openmaptiles.lua")
+          source = path.read_text()
+          needle = '''local oneway = Find("oneway")
+if oneway == "yes" or oneway == "1" then
+AttributeInteger("oneway",1)
+end'''
+          replacement = needle + '''
+local lanes = Find("lanes")
+if lanes ~= "" then Attribute("lanes", lanes) end
+local original_highway = Find("highway")
+if original_highway ~= "" then Attribute("highway", original_highway) end'''
+          if source.count(needle) != 1:
+              raise SystemExit("Could not safely locate transportation oneway attribute block")
+          path.write_text(source.replace(needle, replacement))
+          PY
       - name: Configure regional tile detail
         run: |
           jq '.settings.minzoom=5 | .settings.maxzoom=16 | .settings.basezoom=15 | .settings.combine_below=15 | .settings.name="BAKE Navigator - Shymkent and Turkistan Region" | .settings.version="2.0" | .settings.description="Regional offline OpenStreetMap vector map" | .settings.filemetadata.attribution="© OpenStreetMap contributors" | .layers |= with_entries(.value.maxzoom=16) | .layers.housenumber.minzoom=14 | .layers.building.minzoom=13' /tmp/tilemaker/resources/config-openmaptiles.json > /tmp/config-shymkent.json
