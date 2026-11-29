@@ -115,6 +115,8 @@ jobs:
           IMAGE=ghcr.io/valhalla/valhalla:latest
           docker pull "$IMAGE"
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_config --mjolnir-tile-dir /data/valhalla/tiles --mjolnir-tile-extract /data/output/shymkent-valhalla.tar --mjolnir-timezone /data/valhalla/tiles/timezones.sqlite --mjolnir-admin /data/valhalla/tiles/admins.sqlite > valhalla/valhalla.json
+          jq '.mjolnir.include_driving=true | .mjolnir.include_driveways=true | .mjolnir.data_processing.infer_internal_intersections=true | .mjolnir.data_processing.infer_turn_channels=true | .loki.use_connectivity=true' valhalla/valhalla.json > valhalla/valhalla.updated.json
+          mv valhalla/valhalla.updated.json valhalla/valhalla.json
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_timezones > valhalla/tiles/timezones.sqlite
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_admins -c /data/valhalla/valhalla.json /data/shymkent-region.osm.pbf
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_tiles -c /data/valhalla/valhalla.json /data/shymkent-region.osm.pbf
@@ -168,7 +170,7 @@ jobs:
               return 2 * radius * math.asin(math.sqrt(h))
           results = []
           for name, origin, destination in pairs:
-              request = {"locations":[{"lat":origin[0],"lon":origin[1],"type":"break"},{"lat":destination[0],"lon":destination[1],"type":"break"}],"costing":"auto","units":"kilometers"}
+              request = {"locations":[{"lat":origin[0],"lon":origin[1],"type":"break"},{"lat":destination[0],"lon":destination[1],"type":"break"}],"costing":"auto","costing_options":{"auto":{"min_road_class":"service_other","max_road_class":"motorway"}},"units":"kilometers"}
               command = ["docker","run","--rm","-v",f"{Path.cwd()}:/data",image,"valhalla_service","/data/valhalla/valhalla.json","route",json.dumps(request,separators=(",",":"))]
               completed = subprocess.run(command,capture_output=True,text=True)
               if completed.returncode: raise SystemExit(f"{name}: Valhalla route failed: {completed.stderr[-2000:]}")

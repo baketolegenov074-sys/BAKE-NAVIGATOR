@@ -541,6 +541,19 @@ jobs:
           curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 900 \
             "https://github.com/baketolegenov074-sys/BAKE-NAVIGATOR/releases/download/kazakhstan-map-latest/shymkent-city.mbtiles" \
             --output "$TEMP"
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 300 \
+            "https://github.com/baketolegenov074-sys/BAKE-NAVIGATOR/releases/download/kazakhstan-map-latest/source-manifest.json" \
+            --output /tmp/bake-map-source-manifest.json
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 300 \
+            "https://github.com/baketolegenov074-sys/BAKE-NAVIGATOR/releases/download/shymkent-valhalla-latest/source-manifest.json" \
+            --output /tmp/bake-valhalla-source-manifest.json
+          MAP_SOURCE_SHA="$(jq -r '.regional_pbf_sha256 // empty' /tmp/bake-map-source-manifest.json)"
+          GRAPH_SOURCE_SHA="$(jq -r '.regional_pbf_sha256 // empty' /tmp/bake-valhalla-source-manifest.json)"
+          if [ -z "$MAP_SOURCE_SHA" ] || [ "$MAP_SOURCE_SHA" != "$GRAPH_SOURCE_SHA" ]; then
+            echo "::error::Embedded city map and Valhalla graph were not built from the same OSM extract."
+            exit 1
+          fi
+          echo "Map and Valhalla share regional OSM SHA-256: $MAP_SOURCE_SHA"
           python3 - <<'PY'
           import sqlite3
           from pathlib import Path
