@@ -96,6 +96,9 @@ jobs:
           set -euo pipefail
           TAG=kazakhstan-map-latest
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "BAKE Navigator — Shymkent and Turkistan regional map"
+          while IFS= read -r asset; do
+            gh release delete-asset "$TAG" "$asset" --yes
+          done < <(gh release view "$TAG" --json assets -q '.assets[].name | select(startswith("kazakhstan.mbtiles.part-"))')
           gh release upload "$TAG" output/map-parts/kazakhstan.mbtiles.part-* --clobber
           gh release edit "$TAG" --title "BAKE Navigator — Shymkent and Turkistan regional vector map" --notes "OSM bbox 68.50,41.20,70.80,43.50; zoom 5–16. © OpenStreetMap contributors, ODbL."
       - name: Publish matching Valhalla graph and checksum

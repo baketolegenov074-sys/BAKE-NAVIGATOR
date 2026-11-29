@@ -2451,7 +2451,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         archiveValid = true;
       }
       validationTimer.stop();
-      validationTimer.stop();
       MapStartupDiagnostics.instance.recordStage(
         'ПРОВЕРКА АРХИВА VALHALLA',
         'Время: ${validationTimer.elapsedMilliseconds} мс; файл: ${archiveFile.path}; контрольная сумма: ${archiveValid ? "совпадает" : "не совпадает"}.',
