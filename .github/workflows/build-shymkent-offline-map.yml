@@ -102,6 +102,11 @@ jobs:
           test "$(sqlite3 shymkent.mbtiles 'SELECT COUNT(*) FROM tiles;')" -gt 0
           test "$(sqlite3 shymkent.mbtiles "SELECT value FROM metadata WHERE name='format';")" = pbf
           cp shymkent.mbtiles output/shymkent.mbtiles
+          jq '.settings.name="BAKE Navigator - Shymkent City" | .settings.version="2.1" | .settings.description="City offline OpenStreetMap vector map"' /tmp/config-shymkent.json > /tmp/config-shymkent-city.json
+          /tmp/tilemaker/tilemaker --bbox 69.35,42.12,69.90,42.53 --input shymkent-region.osm.pbf --output output/shymkent-city.mbtiles --config /tmp/config-shymkent-city.json --process /tmp/tilemaker/resources/process-openmaptiles.lua --store /tmp/tilemaker-city-store --threads 2
+          sqlite3 output/shymkent-city.mbtiles "PRAGMA integrity_check;" | grep -qx ok
+          test "$(sqlite3 output/shymkent-city.mbtiles 'SELECT COUNT(*) FROM tiles;')" -gt 0
+          test "$(sqlite3 output/shymkent-city.mbtiles "SELECT value FROM metadata WHERE name='format';")" = pbf
       - name: Build Valhalla from the exact same regional extract
         shell: bash
         run: |
@@ -190,6 +195,7 @@ jobs:
           name: BAKE-Shymkent-Region-Map-and-Valhalla
           path: |
             output/shymkent.mbtiles
+            output/shymkent-city.mbtiles
             output/shymkent-valhalla.tar
             output/SHA256SUMS.txt
             output/sample-route.json
@@ -210,7 +216,7 @@ jobs:
           while IFS= read -r asset; do
             gh release delete-asset "$TAG" "$asset" --yes
           done < <(gh release view "$TAG" --json assets -q '.assets[].name | select(startswith("kazakhstan.mbtiles.part-"))')
-          gh release upload "$TAG" output/map-parts/kazakhstan.mbtiles.part-* output/source-manifest.json --clobber
+          gh release upload "$TAG" output/map-parts/kazakhstan.mbtiles.part-* output/shymkent-city.mbtiles output/source-manifest.json --clobber
           SOURCE_SHA="$(jq -r .source_pbf_sha256 output/source-manifest.json)"
           REGION_SHA="$(jq -r .regional_pbf_sha256 output/source-manifest.json)"
           gh release edit "$TAG" --title "BAKE Navigator — Shymkent and Turkistan regional vector map" --notes "OSM bbox 68.50,41.20,70.80,43.50; zoom 5–16. Kazakhstan PBF SHA-256: $SOURCE_SHA; regional extract SHA-256: $REGION_SHA. Matching Valhalla graph is built from the exact same regional extract. © OpenStreetMap contributors, ODbL."
@@ -225,3 +231,10 @@ jobs:
           SOURCE_SHA="$(jq -r .source_pbf_sha256 output/source-manifest.json)"
           REGION_SHA="$(jq -r .regional_pbf_sha256 output/source-manifest.json)"
           gh release edit "$TAG" --title "BAKE Navigator — Shymkent regional Valhalla graph" --notes "Built in the same run as MBTiles from one exact OSM regional extract. Kazakhstan PBF SHA-256: $SOURCE_SHA; regional extract SHA-256: $REGION_SHA. Five route-connectivity tests passed before publication. SHA-256 archive checksum is in SHA256SUMS.txt. © OpenStreetMap contributors, ODbL."
+
+  build-apk:
+    needs: build-region
+    uses: ./.github/workflows/build-android.yml
+    with:
+      force_build: true
+    secrets: inherit
