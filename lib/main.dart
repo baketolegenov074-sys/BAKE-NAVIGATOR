@@ -6968,10 +6968,16 @@ _navigationMatchedLocation = null;
         throw Exception(AppLocale.pick('Сервис вернул слишком длинный маршрут. Проверьте выбранные точки.', 'Қызмет тым ұзын маршрут қайтарды. Таңдалған нүктелерді тексеріңіз.', 'The service returned a route that is too long. Check the selected points.'));
       }
 
-      // Prefer the shortest distance by default. Keep the returned alternatives
-      // available so the driver can still select the fastest option.
-      validRoutes.sort((a, b) =>
-          (a['distance'] as num).compareTo(b['distance'] as num));
+      // Select the fastest route by default. Distance is only a stable
+      // tie-breaker; shortest-distance routing can send drivers through
+      // slower streets even when a quicker alternative is available.
+      validRoutes.sort((a, b) {
+        final byDuration = (a['duration'] as num).compareTo(
+          b['duration'] as num,
+        );
+        if (byDuration != 0) return byDuration;
+        return (a['distance'] as num).compareTo(b['distance'] as num);
+      });
       if (validRoutes.length > 3) {
         validRoutes.removeRange(3, validRoutes.length);
       }
@@ -10227,8 +10233,9 @@ _navigationMatchedLocation = null;
               children: [
                 if (_offlineVectorTileProvider != null)
                   Visibility(
-                    // Permanent bottom layer; Liberty overlays it in online mode.
-                    visible: true,
+                    // Render exactly one base map source at a time. Stacking
+                    // Liberty over MBTiles doubled road geometry and labels.
+                    visible: _isOfflineMapActive,
                     maintainState: true,
                     child: VectorTileLayer(
                       key: const ValueKey<String>('bake-offline-vector-layer'),
@@ -10251,11 +10258,9 @@ _navigationMatchedLocation = null;
                     visible: !_isOfflineMapActive,
                     maintainState: true,
                     child: AnimatedOpacity(
-                      opacity: _onlineLayerVisible &&
-                          !_isOfflineMapActive &&
-                          _offlineVectorTileProvider != null
-                      ? 1
-                      : 0,
+                      opacity: _onlineLayerVisible && !_isOfflineMapActive
+                          ? 1
+                          : 0,
                       duration: const Duration(milliseconds: 250),
                       curve: Curves.easeInOut,
                       child: VectorTileLayer(
