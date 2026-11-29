@@ -926,7 +926,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   final MapController _mapController = MapController();
   late final AnimationController _vehicleCursorController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 850),
+    duration: const Duration(milliseconds: 1050),
   );
   LatLng? _vehicleCursorAnimationStart;
   LatLng? _vehicleCursorAnimationEnd;
@@ -1592,7 +1592,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   }
 
   double get _vehicleCursorAnimationT =>
-      Curves.easeInOutCubic.transform(_vehicleCursorController.value);
+      Curves.linear.transform(_vehicleCursorController.value);
 
   LatLng? get _animatedVehicleCursorLocation {
     final end = _vehicleCursorAnimationEnd;
