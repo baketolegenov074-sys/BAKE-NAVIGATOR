@@ -2379,7 +2379,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
             : 0;
         if (savedExists && savedLength > 100000) {
           archiveFile = savedFile;
-          isManagedArchive = savedFile.path.endsWith('/shymkent-valhalla.tar');
+          // Officially named graph archives are refreshed against the latest
+          // release asset size and SHA-256 before the native engine is opened.
+          isManagedArchive = savedFile.uri.pathSegments.isNotEmpty &&
+              savedFile.uri.pathSegments.last == 'shymkent-valhalla.tar';
         }
       }
 

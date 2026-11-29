@@ -1,6 +1,7 @@
 name: Build Shymkent Region Map and Valhalla Data
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [fix/address-gps-route-reset]
     paths: [.github/workflows/build-shymkent-offline-map.yml]
@@ -27,18 +28,40 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          URLS=("https://download.geofabrik.de/asia/kazakhstan-latest.osm.pbf" "https://download-ext2.geofabrik.de/asia/kazakhstan-latest.osm.pbf")
+          URLS=(
+            "https://download.geofabrik.de/asia/kazakhstan-latest.osm.pbf"
+            "https://download-ext2.geofabrik.de/asia/kazakhstan-latest.osm.pbf"
+            "https://data.bbbike.org/osm/pbf/region/asia/kazakhstan.osm.pbf"
+          )
+          SOURCE_URL=""
+          rm -f kazakhstan-latest.osm.pbf kazakhstan-latest.osm.pbf.tmp
           for URL in "${URLS[@]}"; do
-            if curl --fail --location --retry 3 --retry-all-errors --connect-timeout 30 --max-time 1800 "$URL" -o kazakhstan-latest.osm.pbf.tmp; then
-              if osmium fileinfo kazakhstan-latest.osm.pbf.tmp; then mv kazakhstan-latest.osm.pbf.tmp kazakhstan-latest.osm.pbf; break; fi
+            echo "Trying OSM source: $URL"
+            if curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 2400 "$URL" -o kazakhstan-latest.osm.pbf.tmp; then
+              if test -s kazakhstan-latest.osm.pbf.tmp && test "$(stat -c%s kazakhstan-latest.osm.pbf.tmp)" -gt 100000000 && osmium fileinfo kazakhstan-latest.osm.pbf.tmp; then
+                mv kazakhstan-latest.osm.pbf.tmp kazakhstan-latest.osm.pbf
+                SOURCE_URL="$URL"
+                break
+              fi
+              echo "Downloaded file is incomplete or not a valid PBF."
             fi
             rm -f kazakhstan-latest.osm.pbf.tmp
           done
-          test -s kazakhstan-latest.osm.pbf
+          if [ -z "$SOURCE_URL" ]; then
+            echo "::error::No valid current Kazakhstan OSM PBF source is available."
+            exit 1
+          fi
+          osmium fileinfo kazakhstan-latest.osm.pbf
           osmium extract --bbox 68.50,41.20,70.80,43.50 --strategy smart --output shymkent-region.osm.pbf kazakhstan-latest.osm.pbf
           test -s shymkent-region.osm.pbf
           osmium fileinfo shymkent-region.osm.pbf
-          sha256sum kazakhstan-latest.osm.pbf shymkent-region.osm.pbf > output/output-source-sha256.txt
+          osmium tags-filter --output output/highway-ways.osm.pbf shymkent-region.osm.pbf w/highway
+          test -s output/highway-ways.osm.pbf
+          test "$(stat -c%s output/highway-ways.osm.pbf)" -gt 1000000
+          SOURCE_SHA="$(sha256sum kazakhstan-latest.osm.pbf | cut -d' ' -f1)"
+          REGION_SHA="$(sha256sum shymkent-region.osm.pbf | cut -d' ' -f1)"
+          printf '%s  kazakhstan-latest.osm.pbf\n%s  shymkent-region.osm.pbf\n' "$SOURCE_SHA" "$REGION_SHA" > output/output-source-sha256.txt
+          jq -n --arg url "$SOURCE_URL" --arg source_sha "$SOURCE_SHA" --arg region_sha "$REGION_SHA" --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{source_url:$url,source_pbf_sha256:$source_sha,regional_pbf_sha256:$region_sha,generated_at_utc:$generated,bbox:"68.50,41.20,70.80,43.50",license:"ODbL-1.0"}' > output/source-manifest.json
       - name: Build Tilemaker
         run: |
           git clone --depth 1 https://github.com/systemed/tilemaker.git /tmp/tilemaker
@@ -59,7 +82,14 @@ jobs:
               'local original_highway = Find("highway")',
               'if original_highway ~= "" then Attribute("highway", original_highway) end',
           ])
-          path.write_text(source.replace(needle, replacement))
+          count = source.count(needle)
+          if count != 1:
+              raise SystemExit(f"Expected exactly one oneway insertion point, found {count}")
+          patched = source.replace(needle, replacement, 1)
+          for required in ('Attribute("lanes", lanes)', 'Attribute("highway", original_highway)'):
+              if required not in patched:
+                  raise SystemExit(f"OSM road-tag preservation patch missing: {required}")
+          path.write_text(patched)
           PY
       - name: Configure regional tile detail
         run: |
@@ -83,13 +113,73 @@ jobs:
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_timezones > valhalla/tiles/timezones.sqlite
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_admins -c /data/valhalla/valhalla.json /data/shymkent-region.osm.pbf
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_tiles -c /data/valhalla/valhalla.json /data/shymkent-region.osm.pbf
-          find valhalla/tiles -name '*.gph' -print -quit | grep -q .
+          GPH_COUNT="$(find valhalla/tiles -type f -name '*.gph' | wc -l)"
+          if [ "$GPH_COUNT" -lt 1 ]; then
+            echo "::error::Valhalla produced no graph tiles."
+            exit 1
+          fi
+          echo "Valhalla graph tile files: $GPH_COUNT"
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_extract -c /data/valhalla/valhalla.json -v
           test -s output/shymkent-valhalla.tar
+          tar -tf output/shymkent-valhalla.tar > output/archive-contents.txt
+          grep -q 'index' output/archive-contents.txt
+          grep -qF '.gph' output/archive-contents.txt
           sha256sum output/shymkent-valhalla.tar | awk '{print $1 "  shymkent-valhalla.tar"}' > output/SHA256SUMS.txt
-          tar -tf output/shymkent-valhalla.tar | grep -qF '.gph'
-          docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_service /data/valhalla/valhalla.json route '{"locations":[{"lat":42.3154,"lon":69.5869,"type":"break"},{"lat":42.3300,"lon":69.6000,"type":"break"}],"costing":"auto","units":"kilometers"}' > output/sample-route.json
-          jq -e '.trip.summary.length > 0' output/sample-route.json
+          python3 - <<'PY'
+          import json, math, subprocess
+          from pathlib import Path
+          image = "ghcr.io/valhalla/valhalla:latest"
+          pairs = [
+              ("airport_to_center", (42.3154, 69.5869), (42.3300, 69.6000)),
+              ("west_to_east", (42.3260, 69.5480), (42.3350, 69.6350)),
+              ("north_to_south", (42.3650, 69.5900), (42.3000, 69.5900)),
+              ("northwest_to_southeast", (42.3550, 69.5350), (42.3050, 69.6400)),
+              ("north_to_southeast", (42.3650, 69.5500), (42.3150, 69.6250)),
+          ]
+          def decode_polyline6(encoded):
+              index = lat = lon = 0
+              points = []
+              def delta():
+                  nonlocal index
+                  result = shift = 0
+                  while True:
+                      if index >= len(encoded): raise ValueError("Truncated Valhalla polyline")
+                      byte = ord(encoded[index]) - 63
+                      index += 1
+                      result |= (byte & 0x1f) << shift
+                      shift += 5
+                      if byte < 0x20: break
+                  return ~(result >> 1) if result & 1 else result >> 1
+              while index < len(encoded):
+                  lat += delta(); lon += delta()
+                  points.append((lat / 1_000_000, lon / 1_000_000))
+              return points
+          def distance_km(a, b):
+              radius = 6371.0088
+              p1 = math.radians(a[0])
+              dp = math.radians(b[0] - a[0])
+              dl = math.radians(b[1] - a[1])
+              h = math.sin(dp/2)**2 + math.cos(p1)*math.cos(math.radians(b[0]))*math.sin(dl/2)**2
+              return 2 * radius * math.asin(math.sqrt(h))
+          results = []
+          for name, origin, destination in pairs:
+              request = {"locations":[{"lat":origin[0],"lon":origin[1],"type":"break"},{"lat":destination[0],"lon":destination[1],"type":"break"}],"costing":"auto","units":"kilometers"}
+              command = ["docker","run","--rm","-v",f"{Path.cwd()}:/data",image,"valhalla_service","/data/valhalla/valhalla.json","route",json.dumps(request,separators=(",",":"))]
+              completed = subprocess.run(command,capture_output=True,text=True)
+              if completed.returncode: raise SystemExit(f"{name}: Valhalla route failed: {completed.stderr[-2000:]}")
+              trip = (json.loads(completed.stdout).get("trip") or {})
+              legs = trip.get("legs") or []
+              if not legs or not trip.get("summary",{}).get("length"): raise SystemExit(f"{name}: no routable path in graph")
+              shape = decode_polyline6(legs[0].get("shape",""))
+              if len(shape) < 3: raise SystemExit(f"{name}: route geometry has fewer than 3 points")
+              straight = distance_km(origin,destination)
+              routed = float(trip["summary"]["length"])
+              if routed < straight*0.85: raise SystemExit(f"{name}: route shorter than direct-distance sanity threshold")
+              results.append({"name":name,"status":"passed","route_km":round(routed,3),"direct_km":round(straight,3),"shape_points":len(shape)})
+              print(f"PASS {name}: {routed:.2f} km, {len(shape)} road-shape points")
+          Path("output/route-tests.json").write_text(json.dumps({"all_passed":True,"tested_routes":len(results),"tests":results},ensure_ascii=False,indent=2)+"\n")
+          PY
+          jq -e '.all_passed == true and .tested_routes >= 5' output/route-tests.json
       - name: Split regional map for existing app downloader
         run: |
           mkdir -p output/map-parts
@@ -104,6 +194,9 @@ jobs:
             output/SHA256SUMS.txt
             output/sample-route.json
             output/output-source-sha256.txt
+            output/source-manifest.json
+            output/route-tests.json
+            output/highway-ways.osm.pbf
             output/map-parts/*
           if-no-files-found: error
           retention-days: 30
@@ -117,8 +210,10 @@ jobs:
           while IFS= read -r asset; do
             gh release delete-asset "$TAG" "$asset" --yes
           done < <(gh release view "$TAG" --json assets -q '.assets[].name | select(startswith("kazakhstan.mbtiles.part-"))')
-          gh release upload "$TAG" output/map-parts/kazakhstan.mbtiles.part-* --clobber
-          gh release edit "$TAG" --title "BAKE Navigator — Shymkent and Turkistan regional vector map" --notes "OSM bbox 68.50,41.20,70.80,43.50; zoom 5–16. © OpenStreetMap contributors, ODbL."
+          gh release upload "$TAG" output/map-parts/kazakhstan.mbtiles.part-* output/source-manifest.json --clobber
+          SOURCE_SHA="$(jq -r .source_pbf_sha256 output/source-manifest.json)"
+          REGION_SHA="$(jq -r .regional_pbf_sha256 output/source-manifest.json)"
+          gh release edit "$TAG" --title "BAKE Navigator — Shymkent and Turkistan regional vector map" --notes "OSM bbox 68.50,41.20,70.80,43.50; zoom 5–16. Kazakhstan PBF SHA-256: $SOURCE_SHA; regional extract SHA-256: $REGION_SHA. Matching Valhalla graph is built from the exact same regional extract. © OpenStreetMap contributors, ODbL."
       - name: Publish matching Valhalla graph and checksum
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,5 +221,7 @@ jobs:
           set -euo pipefail
           TAG=shymkent-valhalla-latest
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "BAKE Navigator — Shymkent regional Valhalla graph"
-          gh release upload "$TAG" output/shymkent-valhalla.tar output/SHA256SUMS.txt --clobber
-          gh release edit "$TAG" --title "BAKE Navigator — Shymkent regional Valhalla graph" --notes "Built from same OSM PBF as MBTiles, bbox 68.50,41.20,70.80,43.50. SHA-256 in SHA256SUMS.txt."
+          gh release upload "$TAG" output/shymkent-valhalla.tar output/SHA256SUMS.txt output/source-manifest.json output/route-tests.json --clobber
+          SOURCE_SHA="$(jq -r .source_pbf_sha256 output/source-manifest.json)"
+          REGION_SHA="$(jq -r .regional_pbf_sha256 output/source-manifest.json)"
+          gh release edit "$TAG" --title "BAKE Navigator — Shymkent regional Valhalla graph" --notes "Built in the same run as MBTiles from one exact OSM regional extract. Kazakhstan PBF SHA-256: $SOURCE_SHA; regional extract SHA-256: $REGION_SHA. Five route-connectivity tests passed before publication. SHA-256 archive checksum is in SHA256SUMS.txt. © OpenStreetMap contributors, ODbL."

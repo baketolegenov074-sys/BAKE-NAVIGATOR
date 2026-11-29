@@ -36,12 +36,24 @@ void main() {
     test('rejects modified archive bytes', () async {
       final archive = File('${tempDirectory.path}/modified.tar');
       await archive.writeAsBytes(<int>[1, 2, 3, 4], flush: true);
-      expect(await hasValidShymkentValhallaSha256(archive), isFalse);
+      expect(
+        await hasValidShymkentValhallaSha256(
+          archive,
+          expectedSha256: List<String>.filled(64, '0').join(),
+        ),
+        isFalse,
+      );
     });
 
     test('rejects a missing archive', () async {
       final archive = File('${tempDirectory.path}/missing.tar');
-      expect(await hasValidShymkentValhallaSha256(archive), isFalse);
+      expect(
+        await hasValidShymkentValhallaSha256(
+          archive,
+          expectedSha256: List<String>.filled(64, '0').join(),
+        ),
+        isFalse,
+      );
     });
   });
 }
