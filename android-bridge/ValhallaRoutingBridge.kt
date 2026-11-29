@@ -143,6 +143,26 @@ class ValhallaRoutingBridge(
                             .put("turn_lanes", true)
                             .toString()
                         val responseJson = activeEngine.routeRaw(request)
+                        val response = JSONObject(responseJson)
+                        val routes = response.optJSONArray("routes")
+                            ?: error("Valhalla OSRM response contains no routes array")
+                        require(routes.length() > 0) { "Valhalla returned no route alternatives" }
+                        for (index in 0 until routes.length()) {
+                            val route = routes.optJSONObject(index)
+                                ?: error("Valhalla route $index is not an object")
+                            val geometry = route.optJSONObject("geometry")
+                                ?: error("Valhalla route $index has no GeoJSON geometry")
+                            val coordinates = geometry.optJSONArray("coordinates")
+                                ?: error("Valhalla route $index has no GeoJSON coordinates")
+                            require(coordinates.length() >= 2) {
+                                "Valhalla route $index has fewer than two geometry vertices"
+                            }
+                            android.util.Log.d(
+                                "BAKE-VALHALLA",
+                                "Route $index: preserving ${coordinates.length()} GeoJSON vertices"
+                            )
+                        }
+                        // Preserve the full route geometry; never rebuild it from maneuvers.
                         postSuccess(result, responseJson)
                     } catch (error: Exception) {
                         postError(result, "VALHALLA_ROUTE_FAILED", error.message ?: error.javaClass.simpleName)
