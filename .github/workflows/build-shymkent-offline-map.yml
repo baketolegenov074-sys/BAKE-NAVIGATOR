@@ -156,7 +156,7 @@ jobs:
       - name: Generate shymkent.mbtiles
         run: |
           set -euo pipefail
-          /tmp/tilemaker/tilemaker --input shymkent-region.osm.pbf --output shymkent.mbtiles --config /tmp/config-shymkent.json --process /tmp/tilemaker/resources/process-openmaptiles.lua --store /tmp/tilemaker-region-store --threads 2
+          /tmp/tilemaker/tilemaker --bbox 68.50,41.20,70.80,43.50 --input shymkent-region.osm.pbf --output shymkent.mbtiles --config /tmp/config-shymkent.json --process /tmp/tilemaker/resources/process-openmaptiles.lua --store /tmp/tilemaker-region-store --threads 2
           sqlite3 shymkent.mbtiles "PRAGMA integrity_check;" | grep -qx ok
           test "$(sqlite3 shymkent.mbtiles 'SELECT COUNT(*) FROM tiles;')" -gt 0
           test "$(sqlite3 shymkent.mbtiles "SELECT value FROM metadata WHERE name='format';")" = pbf
