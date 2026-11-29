@@ -1,5 +1,7 @@
 package kz.bake.bake_navigator
 
+import android.app.Activity
+import android.view.WindowManager
 import android.os.Handler
 import android.os.Looper
 import com.valhalla.valhalla.config.ValhallaConfigFactory
@@ -56,6 +58,27 @@ class ValhallaRoutingBridge(
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "setKeepScreenOn" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                val activity = appContext as? Activity
+                if (activity == null) {
+                    result.error(
+                        "KEEP_SCREEN_ON_UNAVAILABLE",
+                        "Valhalla bridge must receive the foreground Activity context",
+                        null
+                    )
+                    return
+                }
+                activity.runOnUiThread {
+                    if (enabled) {
+                        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    result.success(null)
+                }
+            }
+
             "initialize" -> {
                 val tilePath = call.argument<String>("tileExtractPath")
                 if (tilePath.isNullOrBlank()) {
