@@ -10256,12 +10256,12 @@ _navigationMatchedLocation = null;
                   ),
                 if (_routeAlternatives.length > 1)
                   PolylineLayer(
+                    simplificationTolerance: 0.0,
                     polylines: [
                       for (var i = 0; i < _routeAlternatives.length; i++)
                         if (i != _selectedRouteIndex)
                           Polyline(
                             points: simplifiedAlternativeRoutePoints[i],
-                            simplificationTolerance: 0.0,
                             strokeWidth: 8,
                             color: const [Color(0xFFFF9800), Color(0xFF9C27B0), Color(0xFF00A6A6)][i % 3].withOpacity(0.9),
                           ),
@@ -10269,8 +10269,9 @@ _navigationMatchedLocation = null;
                   ),
                 if (visibleRoutePoints.isNotEmpty)
                   PolylineLayer(
+                    simplificationTolerance: 0.0,
                     polylines: [
-                      Polyline(points: visibleRoutePoints, simplificationTolerance: 0.0, strokeWidth: 10, color: const Color(0xFF0878F9)),
+                      Polyline(points: visibleRoutePoints, strokeWidth: 10, color: const Color(0xFF0878F9)),
                     ],
                   ),
                 // Rebuild only the marker layer on animation ticks; vector tiles
