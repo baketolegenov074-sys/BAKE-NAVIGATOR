@@ -271,7 +271,7 @@ jobs:
                   repo_text = repositories_block.group(1)
                   for repository in ("google()", "mavenCentral()"):
                       if repository not in repo_text:
-                          repo_text += "\\n        " + repository
+                          repo_text += "\n        " + repository
                   dependency_text = dependency_text[:repositories_block.start(1)] + repo_text + dependency_text[repositories_block.end(1):]
               settings_content = settings_content[:dependency_block.start(1)] + dependency_text + settings_content[dependency_block.end(1):]
           settings.write_text(settings_content)
@@ -536,13 +536,13 @@ jobs:
           from pathlib import Path
           path = Path("/tmp/tilemaker/resources/process-openmaptiles.lua")
           source = path.read_text()
-          needle = "\\n".join([
+          needle = "\n".join([
               'local oneway = Find("oneway")',
               'if oneway == "yes" or oneway == "1" then',
               'AttributeInteger("oneway",1)',
               'end',
           ])
-          replacement = needle + "\\n" + "\\n".join([
+          replacement = needle + "\n" + "\n".join([
               'local lanes = Find("lanes")',
               'if lanes ~= "" then Attribute("lanes", lanes) end',
               'local original_highway = Find("highway")',
