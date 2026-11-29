@@ -62,7 +62,7 @@ if original_highway ~= "" then Attribute("highway", original_highway) end'''
           PY
       - name: Configure regional tile detail
         run: |
-          jq '.settings.minzoom=5 | .settings.maxzoom=16 | .settings.basezoom=15 | .settings.combine_below=15 | .settings.name="BAKE Navigator - Shymkent and Turkistan Region" | .settings.version="2.0" | .settings.description="Regional offline OpenStreetMap vector map" | .settings.filemetadata.attribution="© OpenStreetMap contributors" | .layers |= with_entries(.value.maxzoom=16) | .layers.housenumber.minzoom=14 | .layers.building.minzoom=13' /tmp/tilemaker/resources/config-openmaptiles.json > /tmp/config-shymkent.json
+          jq '.settings.minzoom=5 | .settings.maxzoom=16 | .settings.basezoom=16 | .settings.combine_below=15 | .settings.name="BAKE Navigator - Shymkent and Turkistan Region" | .settings.version="2.0" | .settings.description="Regional offline OpenStreetMap vector map" | .settings.filemetadata.attribution="© OpenStreetMap contributors" | .layers |= with_entries(.value.maxzoom=16) | .layers.housenumber.minzoom=14 | .layers.building.minzoom=13' /tmp/tilemaker/resources/config-openmaptiles.json > /tmp/config-shymkent.json
       - name: Generate shymkent.mbtiles
         run: |
           set -euo pipefail

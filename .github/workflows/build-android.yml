@@ -552,7 +552,7 @@ if original_highway ~= "" then Attribute("highway", original_highway) end'''
           jq '
             .settings.minzoom = 5
             | .settings.maxzoom = 16
-            | .settings.basezoom = 15
+            | .settings.basezoom = 16
             | .settings.combine_below = 15
             | .settings.name = "BAKE Navigator - Shymkent"
             | .settings.version = "1.0"
