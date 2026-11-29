@@ -34,18 +34,18 @@ jobs:
             "https://data.bbbike.org/osm/pbf/region/asia/kazakhstan.osm.pbf"
           )
           SOURCE_URL=""
-          rm -f kazakhstan-latest.osm.pbf kazakhstan-latest.osm.pbf.tmp
+          rm -f kazakhstan-latest.osm.pbf kazakhstan-latest.download.osm.pbf
           for URL in "${URLS[@]}"; do
             echo "Trying OSM source: $URL"
-            if curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 2400 "$URL" -o kazakhstan-latest.osm.pbf.tmp; then
-              if test -s kazakhstan-latest.osm.pbf.tmp && test "$(stat -c%s kazakhstan-latest.osm.pbf.tmp)" -gt 100000000 && osmium fileinfo kazakhstan-latest.osm.pbf.tmp; then
-                mv kazakhstan-latest.osm.pbf.tmp kazakhstan-latest.osm.pbf
+            if curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 2400 "$URL" -o kazakhstan-latest.download.osm.pbf; then
+              if test -s kazakhstan-latest.download.osm.pbf && test "$(stat -c%s kazakhstan-latest.download.osm.pbf)" -gt 100000000 && osmium fileinfo kazakhstan-latest.download.osm.pbf; then
+                mv kazakhstan-latest.download.osm.pbf kazakhstan-latest.osm.pbf
                 SOURCE_URL="$URL"
                 break
               fi
               echo "Downloaded file is incomplete or not a valid PBF."
             fi
-            rm -f kazakhstan-latest.osm.pbf.tmp
+            rm -f kazakhstan-latest.download.osm.pbf
           done
           if [ -z "$SOURCE_URL" ]; then
             echo "::error::No valid current Kazakhstan OSM PBF source is available."
