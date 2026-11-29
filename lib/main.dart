@@ -1057,6 +1057,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   LatLng? _lastSpeedLimitLookupPoint;
   bool _speedLimitLookupInProgress = false;  double? _routeDistanceMeters;
   double? _routeDurationSeconds;
+  final ValueNotifier<double?> _remainingRouteDistanceMeters = ValueNotifier<double?>(null);
   StreamSubscription<Position>? _positionSubscription;
   bool? _positionSubscriptionBackgroundNavigation;
   Future<void> _gpsStreamQueue = Future<void>.value();
@@ -2174,6 +2175,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
 
   @override
   void dispose() {
+    _remainingRouteDistanceMeters.dispose();
     unawaited(_setKeepScreenOn(false));
     WidgetsBinding.instance.removeObserver(this);
     _roadReportRetryTimer?.cancel();
@@ -4669,6 +4671,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       _instructionIndex = 0;
       _routeDistanceMeters = null;
       _routeDurationSeconds = null;
+      _remainingRouteDistanceMeters.value = null;
       _message = '';
     });
     unawaited(_saveRoutePoint(_savedRouteOriginKey, point));
@@ -4688,6 +4691,7 @@ _navigationMatchedLocation = null;
       _instructions = [];
       _routeDistanceMeters = null;
       _routeDurationSeconds = null;
+      _remainingRouteDistanceMeters.value = null;
       _message = AppLocale.pick('Начальная точка снова определяется по GPS.', 'Бастапқы нүкте қайтадан GPS арқылы анықталады.', 'Starting point will be detected by GPS again.');
     });
     unawaited(_removeSavedRoutePoint(_savedRouteOriginKey));
@@ -4712,6 +4716,7 @@ _navigationMatchedLocation = null;
       _announcedManeuverStage = 0;
       _routeDistanceMeters = null;
       _routeDurationSeconds = null;
+      _remainingRouteDistanceMeters.value = null;
       _message = '';
     });
     unawaited(_saveRoutePoint(_savedRouteDestinationKey, point));
@@ -4970,6 +4975,18 @@ _navigationMatchedLocation = null;
     _navigationProgressMeters = bounded;
   }
 
+  void _syncRemainingRouteDistance() {
+    final total = _routeDistanceMeters;
+    if (total == null) {
+      _remainingRouteDistanceMeters.value = null;
+      return;
+    }
+    final progress = _routeCumulativeMeters.isNotEmpty
+        ? _navigationProgressMeters.clamp(0.0, _routeCumulativeMeters.last).toDouble()
+        : 0.0;
+    _remainingRouteDistanceMeters.value = math.max(0.0, total - progress).toDouble();
+  }
+
   void _prepareNavigationProgress(List<LatLng> points, List<RouteInstruction> instructions) {
     _routeCumulativeMeters = _buildRouteCumulativeMeters(points);
     _instructionProgressMeters = _buildInstructionProgressMeters(points, instructions);
@@ -5161,6 +5178,7 @@ _navigationMatchedLocation = null;
       _instructionIndex = 0;
       _routeDistanceMeters = null;
       _routeDurationSeconds = null;
+      _remainingRouteDistanceMeters.value = null;
       _announcedManeuverStage = 0;
       _offRouteSamples = 0;
       _message = '';
@@ -5195,6 +5213,7 @@ _navigationMatchedLocation = null;
       _instructionIndex = 0;
       _routeDistanceMeters = null;
       _routeDurationSeconds = null;
+      _remainingRouteDistanceMeters.value = null;
       _announcedManeuverStage = 0;
       _offRouteSamples = 0;
       _message = AppLocale.tr('Навигация завершена.');
@@ -6182,6 +6201,7 @@ _navigationMatchedLocation = null;
           _lastMapAnnotationUpdateAt = now;
         }
         _updateNavigationProgress(predicted);
+        _syncRemainingRouteDistance();
       },
     );
   }
@@ -6936,6 +6956,7 @@ _navigationMatchedLocation = null;
         _offRouteSamples = 0;
         _routeDistanceMeters = distance;
         _routeDurationSeconds = duration;
+        _remainingRouteDistanceMeters.value = distance;
         // Keep the map clear; route alternatives are presented in the route-search screen.
         _message = routingNotice ?? (automaticReroute
             ? AppLocale.pick('Маршрут перестроен. Продолжаем навигацию.', 'Маршрут қайта құрылды. Навигация жалғасуда.', 'Route recalculated. Continuing navigation.')
@@ -7079,6 +7100,7 @@ _navigationMatchedLocation = null;
       _instructionIndex = nearestInstructionIndex;
       _routeDistanceMeters = (route['distance'] as num).toDouble();
       _routeDurationSeconds = (route['duration'] as num).toDouble();
+      _remainingRouteDistanceMeters.value = _routeDistanceMeters;
       _message = _localized('Выбран вариант маршрута ${index + 1}.', '${index + 1}-маршрут нұсқасы таңдалды.', 'Route option ${index + 1} selected.');
     });
     if (points.isNotEmpty) {
@@ -10256,16 +10278,12 @@ _navigationMatchedLocation = null;
                   animation: _vehicleCursorController,
                   builder: (context, child) {
                     final cursorPoint = _animatedVehicleCursorLocation ??
-                        (_navigationActive
-                            ? _vehicleDisplayLocation
-                            : _roadMatchedDisplayLocation);
+                        _vehicleDisplayLocation;
                     final cursorBearing = _animatedVehicleCursorBearing ??
                         _vehicleDisplayBearing;
                     return MarkerLayer(
                       markers: [
-                        if (cursorPoint != null &&
-                            (_navigationActive ||
-                                _roadMatchedDisplayLocation != null))
+                        if (cursorPoint != null)
                           Marker(
                             point: cursorPoint,
                             width: 42,
@@ -10739,9 +10757,12 @@ _navigationMatchedLocation = null;
                                     ),
                                   ),
                                 ),
-                              Text(
-                                _routeDistanceMeters == null ? '— км' : '${(_routeDistanceMeters! / 1000).toStringAsFixed(1)} км',
-                                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+                              ValueListenableBuilder<double?>(
+                                valueListenable: _remainingRouteDistanceMeters,
+                                builder: (context, remainingMeters, child) => Text(
+                                  remainingMeters == null ? '— км' : '${(remainingMeters / 1000).toStringAsFixed(1)} км',
+                                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+                                ),
                               ),
                               Text(
                                 _routeDurationSeconds == null ? 'Время прибытия —' : 'Прибытие · ${TimeOfDay.fromDateTime(DateTime.now().add(Duration(seconds: _routeDurationSeconds!.round()))).format(context)}',
