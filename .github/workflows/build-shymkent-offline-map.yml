@@ -146,10 +146,13 @@ jobs:
           IMAGE=ghcr.io/valhalla/valhalla:latest
           docker pull "$IMAGE"
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_config --mjolnir-tile-dir /data/valhalla/tiles --mjolnir-tile-extract /data/output/shymkent-valhalla.tar --mjolnir-timezone /data/valhalla/tiles/timezones.sqlite --mjolnir-admin /data/valhalla/tiles/admins.sqlite > valhalla/valhalla.json
-          jq '.mjolnir.include_driving=true | .mjolnir.include_driveways=true | .mjolnir.data_processing.infer_internal_intersections=true | .mjolnir.data_processing.infer_turn_channels=true | .loki.use_connectivity=true' valhalla/valhalla.json > valhalla/valhalla.updated.json
+          jq '.mjolnir.include_driving=true | .mjolnir.include_driveways=true | .mjolnir.data_processing.use_admin_db=true | .mjolnir.data_processing.infer_internal_intersections=true | .mjolnir.data_processing.infer_turn_channels=true | .loki.use_connectivity=true' valhalla/valhalla.json > valhalla/valhalla.updated.json
           mv valhalla/valhalla.updated.json valhalla/valhalla.json
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_timezones > valhalla/tiles/timezones.sqlite
-          docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_admins -c /data/valhalla/valhalla.json /data/shymkent-region.osm.pbf
+          # Build admin boundaries from the full Kazakhstan PBF. A city/bbox
+          # extract does not contain the full country polygon and can make
+          # Valhalla assume left-hand traffic outside known admin polygons.
+          docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_admins -c /data/valhalla/valhalla.json /data/kazakhstan-latest.osm.pbf
           docker run --rm -v "$PWD:/data" "$IMAGE" valhalla_build_tiles -c /data/valhalla/valhalla.json /data/shymkent-region.osm.pbf
           GPH_COUNT="$(find valhalla/tiles -type f -name '*.gph' | wc -l)"
           if [ "$GPH_COUNT" -lt 1 ]; then
