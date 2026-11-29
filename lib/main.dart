@@ -1584,9 +1584,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
           .firstWhere((item) => item.isNotEmpty, orElse: () => '');
       if (value.isNotEmpty) return value;
     }
-    // A generic OSM "name" is not language-tagged. In Kazakh mode it may
-    // contain Russian-only text, so omit it rather than mixing languages.
-    if (language == 'kk-KZ') return '';
+    // Valhalla's OSRM-compatible response commonly supplies only "name".
+    // Keep that road name as the final fallback even when no localized tag exists.
     return (step['name']?.toString() ?? '').trim();
   }
 
@@ -7260,7 +7259,7 @@ _navigationMatchedLocation = null;
       }
       unawaited(AppDiagnosticsScreen.recordTripEvent(
         automaticReroute ? 'Маршрут перестроен' : 'Маршрут построен',
-        'Точек линии: ${points.length}; манёвров: ${instructions.length}; манёвров с данными полос: ${instructions.where((item) => item.laneGuidance.isNotEmpty).length}; манёвров без данных полос: ${instructions.where((item) => item.laneGuidance.isEmpty).length}.',
+        'Точек линии: ${points.length}; манёвров: ${instructions.length}; манёвров с названием дороги: ${instructions.where((item) => item.text.contains(' на ') || item.text.contains(' жолымен') || item.text.contains(' on ')).length}; манёвров с данными полос: ${instructions.where((item) => item.laneGuidance.isNotEmpty).length}; манёвров без данных полос: ${instructions.where((item) => item.laneGuidance.isEmpty).length}.',
       ));
       if (points.isNotEmpty) {
         if (!automaticReroute || _mapFollowEnabled) _fitMapCamera(points);
