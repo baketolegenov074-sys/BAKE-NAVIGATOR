@@ -138,6 +138,7 @@ class ValhallaRoutingBridge(
                             .put("costing", costing)
                             .put("costing_options", costingOptions)
                             .put("format", "osrm")
+                            .put("overview", "full")
                             .put("shape_format", "geojson")
                             .put("generalize", 0)
                             .put("turn_lanes", true)
