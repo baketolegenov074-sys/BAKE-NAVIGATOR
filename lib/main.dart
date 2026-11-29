@@ -1035,6 +1035,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   DateTime? _gpsHeadingTimestamp;
   LatLng? _lastReliableGpsDisplayLocation;
   LatLng? _destination;
+  int _arrivalConfirmationFixes = 0;
   LatLng? _mapPreviewPoint;
   String _mapPreviewAddress = 'Адрес определяется…';
   int _mapPreviewGeneration = 0;
@@ -3568,7 +3569,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         }
 
         if (!firstFix.isCompleted) firstFix.complete();
-        _updateNavigationProgress(navigationPoint);
+        _updateNavigationProgress(navigationPoint, gpsFix: position);
         _checkForOffRoute(position);
       },
       onError: (Object error) {
@@ -6438,7 +6439,7 @@ _navigationMatchedLocation = null;
     return matched;
   }
 
-  void _updateNavigationProgress(LatLng position) {
+  void _updateNavigationProgress(LatLng position, {Position? gpsFix}) {
     if (!_navigationActive || _isBuildingRoute ||
         _instructionIndex >= _instructions.length) return;
 
@@ -6483,9 +6484,38 @@ _navigationMatchedLocation = null;
       }
     }
 
-    final maneuverPassed = hasRouteProgress
-        ? _navigationProgressMeters >= _instructionProgressMeters[_instructionIndex] + 5
-        : meters <= 35;
+    var arrivalConfirmed = false;
+    if (isArrivalInstruction && gpsFix != null) {
+      final fixAge = DateTime.now().difference(gpsFix.timestamp);
+      final accuracy = gpsFix.accuracy;
+      if (!fixAge.isNegative &&
+          fixAge <= const Duration(seconds: 5) &&
+          accuracy.isFinite &&
+          accuracy > 0 &&
+          accuracy <= 25 &&
+          _destination != null) {
+        final destinationDistance = Geolocator.distanceBetween(
+          gpsFix.latitude,
+          gpsFix.longitude,
+          _destination!.latitude,
+          _destination!.longitude,
+        );
+        final arrivalRadius = math.min(40.0, math.max(25.0, accuracy * 1.5));
+        if (destinationDistance <= arrivalRadius) {
+          _arrivalConfirmationFixes++;
+        } else {
+          _arrivalConfirmationFixes = 0;
+        }
+        arrivalConfirmed = _arrivalConfirmationFixes >= 2;
+      } else {
+        _arrivalConfirmationFixes = 0;
+      }
+    }
+    final maneuverPassed = isArrivalInstruction
+        ? arrivalConfirmed
+        : (hasRouteProgress
+            ? _navigationProgressMeters >= _instructionProgressMeters[_instructionIndex] + 5
+            : meters <= 35);
     if (maneuverPassed) {
       if (_instructionIndex + 1 >= _instructions.length) {
         _navigationPredictionTimer?.cancel();
@@ -6493,10 +6523,11 @@ _navigationMatchedLocation = null;
         _invalidateQueuedSpeech();
         unawaited(AppDiagnosticsScreen.recordTripEvent(
           'Прибытие в пункт назначения',
-          'Навигация завершена по последнему манёвру маршрута.',
+          'Прибытие подтверждено двумя актуальными GPS-точками в радиусе 25–40 м от пункта назначения.',
         ));
         setState(() {
           _navigationActive = false;
+          _arrivalConfirmationFixes = 0;
           unawaited(_setKeepScreenOn(false));
           _routeAlternatives = <Map<String, dynamic>>[];
           _selectedRouteIndex = 0;
