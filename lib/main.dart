@@ -2156,62 +2156,25 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   }
   // Diagnostic build: verify the satellite toggle and Esri raster tiles on device.
   List<LatLng> _simplifyRouteForDisplay(List<LatLng> points) {
-    if (points.length <= 2) return points;
-    final latitudeRadians = points.first.latitude * math.pi / 180;
-    final xScale = 111320.0 * math.cos(latitudeRadians);
-    const yScale = 110540.0;
-    double distanceToSegment(LatLng point, LatLng start, LatLng end) {
-      final px = point.longitude * xScale;
-      final py = point.latitude * yScale;
-      final ax = start.longitude * xScale;
-      final ay = start.latitude * yScale;
-      final bx = end.longitude * xScale;
-      final by = end.latitude * yScale;
-      final dx = bx - ax;
-      final dy = by - ay;
-      final lengthSquared = dx * dx + dy * dy;
-      final t = lengthSquared == 0
-          ? 0.0
-          : (((px - ax) * dx + (py - ay) * dy) / lengthSquared)
-              .clamp(0.0, 1.0);
-      final nearestX = ax + t * dx;
-      final nearestY = ay + t * dy;
-      return math.sqrt(
-        (px - nearestX) * (px - nearestX) +
-        (py - nearestY) * (py - nearestY),
-      );
-    }
-
-    final keep = List<bool>.filled(points.length, false);
-    keep[0] = true;
-    keep[points.length - 1] = true;
-    final pending = <(int, int)>[(0, points.length - 1)];
-    while (pending.isNotEmpty) {
-      final range = pending.removeLast();
-      final start = range.$1;
-      final end = range.$2;
-      var farthestDistance = 5.0;
-      var farthestIndex = -1;
-      for (var i = start + 1; i < end; i++) {
-        final distance = distanceToSegment(points[i], points[start], points[end]);
-        if (distance > farthestDistance) {
-          farthestDistance = distance;
-          farthestIndex = i;
-        }
-      }
-      if (farthestIndex >= 0) {
-        keep[farthestIndex] = true;
-        pending.add((start, farthestIndex));
-        pending.add((farthestIndex, end));
-      }
-    }
-    return <LatLng>[
-      for (var i = 0; i < points.length; i++)
-        if (keep[i]) points[i],
-    ];
+    // Valhalla returns complete GeoJSON road geometry with generalize=0.
+    // Preserve every vertex to avoid cutting bends, ramps and parallel roads.
+    return points;
   }
+
+  Future<void> _setKeepScreenOn(bool enabled) async {
+    try {
+      await _valhallaChannel.invokeMethod<void>(
+        'setKeepScreenOn',
+        <String, dynamic>{'enabled': enabled},
+      );
+    } catch (error) {
+      debugPrint('BAKE keep-screen-on update failed: $error');
+    }
+  }
+
   @override
   void dispose() {
+    unawaited(_setKeepScreenOn(false));
     WidgetsBinding.instance.removeObserver(this);
     _roadReportRetryTimer?.cancel();
     unawaited(_stopLiveLocationUpdates(reason: 'widget_disposed'));
@@ -4709,7 +4672,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       _message = '';
     });
     unawaited(_saveRoutePoint(_savedRouteOriginKey, point));
-    if (wasNavigating) unawaited(_startLiveLocationUpdates());
+    if (wasNavigating) {
+      unawaited(_setKeepScreenOn(false));
+      unawaited(_startLiveLocationUpdates());
+    }
   }
 
   void _resetRouteOrigin() {
@@ -5124,6 +5090,8 @@ _navigationMatchedLocation = null;
     if (!mounted) return;
 
     _mapFollowEnabled = true;
+    await _setKeepScreenOn(true);
+    if (!mounted) return;
     setState(() {
       _northUpLocked = false;
       _navigationActive = true;
@@ -5149,6 +5117,7 @@ _navigationMatchedLocation = null;
       );
     } catch (error) {
       await _stopLiveLocationUpdates(reason: 'navigation_start_failed');
+      await _setKeepScreenOn(false);
       if (!mounted) return;
       setState(() {
         _navigationActive = false;
@@ -5170,6 +5139,7 @@ _navigationMatchedLocation = null;
 
   Future<void> _resetRoutePreview() async {
     if (!mounted) return;
+    await _setKeepScreenOn(false);
     _navigationPredictionTimer?.cancel();
     _navigationPredictionTimer = null;
     _invalidateQueuedSpeech();
@@ -5203,6 +5173,7 @@ _navigationMatchedLocation = null;
 
   Future<void> _finishNavigation() async {
     if (!mounted) return;
+    await _setKeepScreenOn(false);
     _navigationPredictionTimer?.cancel();
     _navigationPredictionTimer = null;
     _invalidateQueuedSpeech();
@@ -6451,6 +6422,7 @@ _navigationMatchedLocation = null;
         ));
         setState(() {
           _navigationActive = false;
+          unawaited(_setKeepScreenOn(false));
           _routeAlternatives = <Map<String, dynamic>>[];
           _selectedRouteIndex = 0;
           _navigationAlternativesCleared = true;
