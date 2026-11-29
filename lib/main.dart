@@ -1091,6 +1091,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   double? _routeDurationSeconds;
   final ValueNotifier<double?> _remainingRouteDistanceMeters = ValueNotifier<double?>(null);
   StreamSubscription<Position>? _positionSubscription;
+  StreamSubscription<Position>? _gpsHandoverPreviousSubscription;
   bool? _positionSubscriptionBackgroundNavigation;
   Future<void> _gpsStreamQueue = Future<void>.value();
   bool _gpsStopPending = false;
@@ -3353,12 +3354,32 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       try {
         await previousOperation;
         final subscription = _positionSubscription;
+        final handoverPrevious = _gpsHandoverPreviousSubscription;
         _positionSubscription = null;
+        _gpsHandoverPreviousSubscription = null;
         _positionSubscriptionBackgroundNavigation = null;
         if (subscription != null) {
           _recordGpsDiagnostic(event: 'STREAM_CANCEL_REQUEST', detail: reason);
-          await subscription.cancel();
-          _recordGpsDiagnostic(event: 'STREAM_CANCEL_COMPLETE', detail: reason);
+          try {
+            await subscription.cancel();
+            _recordGpsDiagnostic(event: 'STREAM_CANCEL_COMPLETE', detail: reason);
+          } catch (error) {
+            _recordGpsDiagnostic(event: 'STREAM_CANCEL_ERROR', detail: '${error.runtimeType}: $error');
+          }
+        }
+        if (handoverPrevious != null && !identical(handoverPrevious, subscription)) {
+          try {
+            await handoverPrevious.cancel();
+            _recordGpsDiagnostic(
+              event: 'STREAM_HANDOVER_PREVIOUS_CANCELLED',
+              detail: 'Предыдущий GPS-поток также остановлен: $reason',
+            );
+          } catch (error) {
+            _recordGpsDiagnostic(
+              event: 'STREAM_HANDOVER_PREVIOUS_CANCEL_ERROR',
+              detail: '${error.runtimeType}: $error',
+            );
+          }
         }
       } finally {
         _gpsStopPending = false;
@@ -3396,6 +3417,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     }
 
     if (previousSubscription != null) {
+      _gpsHandoverPreviousSubscription = previousSubscription;
       _recordGpsDiagnostic(
         event: 'STREAM_HANDOVER_BEGIN',
         detail: 'Новый GPS-поток запускается до отмены действующего; старый остаётся активным до первого нового фикса.',
@@ -3458,6 +3480,9 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
             unawaited(() async {
               try {
                 await previousSubscription.cancel();
+                if (identical(_gpsHandoverPreviousSubscription, previousSubscription)) {
+                  _gpsHandoverPreviousSubscription = null;
+                }
                 _recordGpsDiagnostic(
                   event: 'STREAM_HANDOVER_COMPLETE',
                   detail: 'Предыдущий GPS-поток отменён после первого фикса нового потока.',
@@ -3654,6 +3679,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
             identical(_positionSubscription, newSubscription)) {
           handoverTimeout?.cancel();
           _positionSubscription = previousSubscription;
+          _gpsHandoverPreviousSubscription = null;
           _positionSubscriptionBackgroundNavigation = previousSubscriptionMode;
           _recordGpsDiagnostic(
             event: 'STREAM_HANDOVER_FALLBACK',
@@ -3684,6 +3710,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
             identical(_positionSubscription, newSubscription)) {
           handoverTimeout?.cancel();
           _positionSubscription = previousSubscription;
+          _gpsHandoverPreviousSubscription = null;
           _positionSubscriptionBackgroundNavigation = previousSubscriptionMode;
           _recordGpsDiagnostic(
             event: 'STREAM_HANDOVER_FALLBACK',
@@ -3711,6 +3738,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
             !mounted ||
             !identical(_positionSubscription, newSubscription)) return;
         _positionSubscription = previousSubscription;
+        _gpsHandoverPreviousSubscription = null;
         _positionSubscriptionBackgroundNavigation = previousSubscriptionMode;
         _recordGpsDiagnostic(
           event: 'STREAM_HANDOVER_FALLBACK',
@@ -5376,7 +5404,6 @@ _navigationMatchedLocation = null;
     if (!mounted) return;
     // Invalidate any reroute or route request that was started before arrival.
     _routeRequestGeneration++;
-    await _setKeepScreenOn(false);
     _navigationPredictionTimer?.cancel();
     _navigationPredictionTimer = null;
     _invalidateQueuedSpeech();
@@ -5424,6 +5451,7 @@ _navigationMatchedLocation = null;
       _passedConfirmedCameraIds.clear();
       _confirmedCameraStages.clear();
     });
+    await _setKeepScreenOn(false);
     await _tts.stop();
     await _removeSavedRoutePoint(_savedRouteDestinationKey);
     _lastCameraHeadingDegrees = null;
@@ -6627,7 +6655,7 @@ _navigationMatchedLocation = null;
     if (stage > _announcedManeuverStage) {
       final previousStage = _announcedManeuverStage;
       _announcedManeuverStage = stage;
-      if (_voiceMode >= 2 && previousStage > 0) {
+      if (_voiceMode >= 2) {
         _invalidateQueuedSpeech();
         unawaited(AppDiagnosticsScreen.recordTripEvent(
           'Устаревшая голосовая подсказка отменена',
