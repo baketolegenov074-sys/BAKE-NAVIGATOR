@@ -103,15 +103,15 @@ jobs:
           path = Path("/tmp/tilemaker/resources/process-openmaptiles.lua")
           source = path.read_text()
           forward = re.compile(
-              r'(?m)^([ \\t]*)if oneway == "yes" or oneway == "1" then\\n'
-              r'\\1[ \\t]+AttributeInteger\\("oneway",1\\)\\n'
-              r'\\1end$'
+              r'(?m)^([ \t]*)if oneway == "yes" or oneway == "1" then\n'
+              r'\1[ \t]+AttributeInteger\("oneway",1\)\n'
+              r'\1end$'
           )
           matches = list(forward.finditer(source))
           if len(matches) != 1:
               raise SystemExit(f"Expected one forward-oneway block, found {len(matches)}")
           indent = matches[0].group(1)
-          forward_replacement = matches[0].group(0) + "\\n" + "\\n".join([
+          forward_replacement = matches[0].group(0) + "\n" + "\n".join([
               indent + 'local lanes = Find("lanes")',
               indent + 'if lanes ~= "" then Attribute("lanes", lanes) end',
               indent + 'local original_highway = Find("highway")',
@@ -119,18 +119,18 @@ jobs:
           ])
           patched = forward.sub(lambda _: forward_replacement, source, count=1)
           reverse = re.compile(
-              r'(?m)^([ \\t]*)if oneway == "-1" then\\n'
-              r'\\1[ \\t]*-- \\*\\*\\*\\* TODO\\n'
-              r'\\1end$'
+              r'(?m)^([ \t]*)if oneway == "-1" then\n'
+              r'\1[ \t]*-- \*\*\*\* TODO\n'
+              r'\1end$'
           )
           reverse_matches = list(reverse.finditer(patched))
           if len(reverse_matches) != 1:
               raise SystemExit(f"Expected one reverse-oneway TODO block, found {len(reverse_matches)}")
           reverse_indent = reverse_matches[0].group(1)
           patched = reverse.sub(
-              lambda _: "\\n".join([
+              lambda _: "\n".join([
                   reverse_indent + 'if oneway == "-1" then',
-                  reverse_indent + '\\tAttributeInteger("oneway",-1)',
+                  reverse_indent + '\tAttributeInteger("oneway",-1)',
                   reverse_indent + 'end',
               ]),
               patched,
@@ -146,7 +146,9 @@ jobs:
           if missing:
               raise SystemExit(f"OSM road-tag preservation patch incomplete: {missing}")
           path.write_text(patched)
-          print("Patched forward/reverse oneway, lanes and highway tags")          PY
+          print("Patched forward/reverse oneway, lanes and highway tags")
+          PY
+
       - name: Configure regional tile detail
         run: |
           jq '.settings.minzoom=5 | .settings.maxzoom=16 | .settings.basezoom=16 | .settings.combine_below=15 | .settings.name="BAKE Navigator - Shymkent and Turkistan Region" | .settings.version="2.0" | .settings.description="Regional offline OpenStreetMap vector map" | .settings.filemetadata.attribution="© OpenStreetMap contributors" | .layers |= with_entries(.value.maxzoom=16) | .layers.housenumber.minzoom=14 | .layers.building.minzoom=13' /tmp/tilemaker/resources/config-openmaptiles.json > /tmp/config-shymkent.json
