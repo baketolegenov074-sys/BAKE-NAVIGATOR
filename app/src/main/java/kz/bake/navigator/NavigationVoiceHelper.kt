@@ -36,6 +36,15 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
         return tts.setLanguage(language) >= TextToSpeech.LANG_AVAILABLE
     }
 
+    fun speakClip(id: Int) {
+        if (selectedLanguage == "kk") playClipIds(listOf(id))
+    }
+
+    fun speakEvent(kazakhClipId: Int, russianText: String) {
+        if (selectedLanguage == "kk") playClipIds(listOf(kazakhClipId))
+        else speak(russianText)
+    }
+
     fun speak(text: String) {
         if (text.isBlank()) return
         if (selectedLanguage == "kk") {

@@ -105,10 +105,10 @@ class MainActivity : AppCompatActivity() {
    }
    override fun afterTextChanged(s:android.text.Editable?)=Unit
   })
-  findViewById<Button>(R.id.btnSearchClear).apply{contentDescription="Очистить поиск";setOnClickListener{searchInput.text.clear();suggestions.visibility=View.GONE}}
+  findViewById<Button>(R.id.btnSearchClear).apply{contentDescription="Очистить поиск";setOnClickListener{voice.speakEvent(1,"Поиск очищен");searchInput.text.clear();suggestions.visibility=View.GONE}}
   suggestions.setOnItemClickListener{_,_,index,_->
    val place=suggestions.adapter.getItem(index) as RouteAndSearchManager.Place
-   suggestions.visibility=View.GONE;hideKeyboard();searchInput.setText(place.label);searchInput.clearFocus();requestRoute(LatLng(place.lat,place.lon))
+   suggestions.visibility=View.GONE;hideKeyboard();searchInput.setText(place.label);searchInput.clearFocus();voice.speakEvent(4,"Адрес выбран, строю маршрут");requestRoute(LatLng(place.lat,place.lon))
   }
  }
  private fun showSuggestions(items:List<RouteAndSearchManager.Place>){
@@ -121,24 +121,24 @@ class MainActivity : AppCompatActivity() {
  }
 
  private fun setupControls(){
-  findViewById<Button>(R.id.btnAdmin).setOnClickListener{startActivity(Intent(this,AdminActivity::class.java))}
-  findViewById<Button>(R.id.btnZoomIn).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomIn())}
-  findViewById<Button>(R.id.btnZoomOut).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomOut())}
+  findViewById<Button>(R.id.btnAdmin).setOnClickListener{voice.speakEvent(1,"Открываю панель администратора");startActivity(Intent(this,AdminActivity::class.java))}
+  findViewById<Button>(R.id.btnZoomIn).setOnClickListener{voice.speakEvent(1,"Увеличиваю карту");mapEngine.map?.animateCamera(CameraUpdateFactory.zoomIn())}
+  findViewById<Button>(R.id.btnZoomOut).setOnClickListener{voice.speakEvent(1,"Уменьшаю карту");mapEngine.map?.animateCamera(CameraUpdateFactory.zoomOut())}
   findViewById<Button>(R.id.btnMyLocation).setOnClickListener{
    val position=realGpsLatLng
-   if(position!=null)mapEngine.cameraTo(position,if(navigating)17.0 else 16.0)
-   else setStatus("Ожидаем актуальную позицию GPS…")
+   if(position!=null){voice.speakEvent(47,"Показываю ваше местоположение");mapEngine.cameraTo(position,if(navigating)17.0 else 16.0)}
+   else{voice.speakEvent(43,"Ожидаем актуальную позицию GPS");setStatus("Ожидаем актуальную позицию GPS…")}
   }
-  goButton.setOnClickListener{if(!loadingRoute&&routePoints.isNotEmpty()){if(navigating)stopNavigation()else startNavigation()}}
-  findViewById<Button>(R.id.btnReset).setOnClickListener{resetRoute()}
+  goButton.setOnClickListener{if(!loadingRoute&&routePoints.isNotEmpty()){if(navigating){voice.speakEvent(86,"Навигация остановлена");stopNavigation()}else{voice.speakEvent(2,"Навигация началась");startNavigation()}}}
+  findViewById<Button>(R.id.btnReset).setOnClickListener{voice.speakEvent(86,"Маршрут сброшен");resetRoute()}
   voiceLanguageButton.setOnClickListener{
    val next=if(voiceLanguage=="ru")"kk" else "ru"
-   if(voice.setLanguage(next)){voiceLanguage=next;voiceLanguageButton.text=next.uppercase(Locale.ROOT);setStatus(if(next=="kk")"Голос: казахский" else "Голос: русский")}
+   if(voice.setLanguage(next)){voiceLanguage=next;voiceLanguageButton.text=next.uppercase(Locale.ROOT);if(next=="kk")voice.speakClip(6) else voice.speak("Голосовой режим: русский");setStatus(if(next=="kk")"Голос: казахский" else "Голос: русский")}
    else Toast.makeText(this,if(next=="kk")"Казахский голос недоступен в системном TTS" else "Русский голос недоступен",Toast.LENGTH_LONG).show()
   }
   findViewById<Button>(R.id.btnSimulate).setOnClickListener{
-   if(routePoints.isEmpty())Toast.makeText(this,"Сначала выберите адрес или удерживайте карту",Toast.LENGTH_LONG).show()
-   else if(navigating)stopNavigation()else{startNavigation();startSimulation()}
+   if(routePoints.isEmpty()){voice.speakEvent(37,"Сначала выберите адрес");Toast.makeText(this,"Сначала выберите адрес или удерживайте карту",Toast.LENGTH_LONG).show()}
+   else if(navigating){voice.speakEvent(86,"Тест-драйв остановлен");stopNavigation()}else{voice.speakEvent(3,"Тест-драйв начался");startNavigation();startSimulation()}
   }
  }
 
@@ -153,7 +153,7 @@ class MainActivity : AppCompatActivity() {
     val found=withContext(Dispatchers.IO){routes.buildRoutes(routeStart,end)}
     if(found.isEmpty())error("Маршрут не найден")
     alternatives=found;selectedRouteIndex=0;applyRoute(0,false)
-    mapEngine.cameraTo(end,14.5);setStatus(if(found.size>1)"Доступно маршрутов: ${found.size}" else "Маршрут построен")
+    voice.speakEvent(38,"Маршрут построен");mapEngine.cameraTo(end,14.5);setStatus(if(found.size>1)"Доступно маршрутов: ${found.size}" else "Маршрут построен")
    }catch(e:Exception){setStatus("Ошибка маршрута: ${e.message?:"нет ответа"}");Toast.makeText(this@MainActivity,lastStatus,Toast.LENGTH_LONG).show()}
    finally{loadingRoute=false}
   }
@@ -179,7 +179,7 @@ class MainActivity : AppCompatActivity() {
    button.isAllCaps=false;button.textSize=11f;button.minWidth=0;button.setPadding(12,4,12,4)
    button.setBackgroundColor(if(i==selectedRouteIndex)Color.rgb(25,118,210)else Color.LTGRAY)
    button.setTextColor(if(i==selectedRouteIndex)Color.WHITE else Color.DKGRAY)
-   button.setOnClickListener{if(!navigating&&!loadingRoute)applyRoute(i,false)}
+   button.setOnClickListener{if(!navigating&&!loadingRoute){voice.speakEvent(4,"Выбран вариант маршрута ${i+1}");applyRoute(i,false)}}
    val params=LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,LinearLayout.LayoutParams.WRAP_CONTENT)
    params.marginEnd=8;routeOptionsView.addView(button,params)
   }
@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity() {
    try{
     val found=withContext(Dispatchers.IO){routes.buildRoutes(point,end)}
     if(found.isEmpty())error("Новый маршрут не найден")
-    alternatives=found;applyRoute(0,true);setStatus("Маршрут перестроен")
+    alternatives=found;applyRoute(0,true);voice.speakEvent(40,"Маршрут перестроен");setStatus("Маршрут перестроен")
    }catch(e:Exception){setStatus("Перестроение не удалось; старый маршрут сохранён")}
    finally{loadingRoute=false}
   }
