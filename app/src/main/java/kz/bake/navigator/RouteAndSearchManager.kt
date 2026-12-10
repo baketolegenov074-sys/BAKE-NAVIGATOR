@@ -18,8 +18,10 @@ class RouteAndSearchManager {
         val latitude: Double,
         val longitude: Double,
         val distanceMeters: Double,
-        val maneuverType: String
-    )
+        val maneuverType: String,
+        val maneuverModifier: String,
+        val exitNumber: Int
+    
     data class RouteResult(
         val points: List<Point>,
         val distanceMeters: Double,
@@ -89,7 +91,9 @@ class RouteAndSearchManager {
                                     latitude = location.getDouble(1),
                                     longitude = location.getDouble(0),
                                     distanceMeters = step.optDouble("distance", 0.0),
-                                    maneuverType = type
+                                    maneuverType = type,
+                                    maneuverModifier = modifier,
+                                    exitNumber = maneuver.optInt("exit", -1)
                                 )
                             )
                         }

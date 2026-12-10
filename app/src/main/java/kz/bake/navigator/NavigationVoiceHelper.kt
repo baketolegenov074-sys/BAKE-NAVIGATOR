@@ -2,8 +2,6 @@ package kz.bake.navigator
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import java.io.ByteArrayOutputStream
@@ -19,7 +17,6 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
     private var selectedLanguage = "ru"
     private var player: MediaPlayer? = null
     private var playingFile: File? = null
-    private var clickTone: ToneGenerator? = null
 
     override fun onInit(status: Int) {
         ready = status == TextToSpeech.SUCCESS
@@ -35,15 +32,9 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
         val tts = engine ?: return false
         if (!ready || tts.isLanguageAvailable(requested) < TextToSpeech.LANG_AVAILABLE) return false
         language = requested
-        selectedLanguage = "ru"
-        return tts.setLanguage(language) >= TextToSpeech.LANG_AVAILABLE
-    }
-
-    fun playButtonClick() {
-        try {
-            if (clickTone == null) clickTone = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
-            clickTone?.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
-        } catch (_: Exception) { }
+        val result = tts.setLanguage(language) >= TextToSpeech.LANG_AVAILABLE
+        if (result) selectedLanguage = "ru"
+        return result
     }
 
     fun speakClip(id: Int) {
@@ -51,81 +42,106 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
     }
 
     fun speakEvent(kazakhClipId: Int, russianText: String) {
-        if (selectedLanguage == "kk") playClipIds(listOf(kazakhClipId))
-        else speak(russianText)
+        if (selectedLanguage == "kk") playClipIds(listOf(kazakhClipId)) else speak(russianText)
     }
 
     fun speak(text: String) {
-        if (text.isBlank()) return
-        if (selectedLanguage == "kk") {
-            if (text.contains("Назар аударыңыз", true)) playClipIds(listOf(55))
-            else if (ready) engine?.speak(text, TextToSpeech.QUEUE_ADD, null, "bake-navigation-fallback")
-        } else if (ready) {
+        if (text.isNotBlank() && ready && selectedLanguage == "ru") {
             engine?.speak(text, TextToSpeech.QUEUE_ADD, null, "bake-navigation")
         }
     }
 
-    fun speakNavigationStep(instruction: String, distanceMeters: Int) {
-        if (selectedLanguage != "kk") {
-            speak(instruction)
+    fun speakNavigationStep(type: String, modifier: String, exit: Int, distanceMeters: Int) {
+        if (selectedLanguage != "kk") return
+        val immediate = distanceMeters <= 35
+        val directionId = when (modifier) {
+            "left", "sharp left" -> 10
+            "right", "sharp right" -> 9
+            "slight left" -> 12
+            "slight right" -> 11
+            "straight" -> 8
+            "uturn" -> 15
+            else -> 8
+        }
+        if (type == "arrive") {
+            playClipIds(listOf(if (immediate) 49 else 48))
             return
         }
-        val lower = instruction.lowercase(Locale.ROOT)
+        if (immediate) {
+            val id = when (type) {
+                "roundabout", "rotary" -> if (exit == 2) 22 else 21
+                "exit roundabout", "exit rotary" -> if (exit == 2) 22 else 8
+                else -> when (modifier) {
+                    "left", "slight left", "sharp left" -> 35
+                    "right", "slight right", "sharp right" -> 34
+                    else -> directionId
+                }
+            }
+            playClipIds(listOf(id))
+            return
+        }
+        val distance = ((distanceMeters + 5) / 10) * 10
+        val fixed = when {
+            type == "turn" || type == "end of road" -> when {
+                distance == 300 && modifier == "right" -> 25
+                distance == 300 && modifier == "left" -> 26
+                distance == 200 && modifier == "right" -> 27
+                distance == 200 && modifier == "left" -> 28
+                distance == 100 -> 29
+                distance == 50 && modifier == "right" -> 30
+                distance == 50 && modifier == "left" -> 31
+                else -> null
+            }
+            type == "roundabout" || type == "rotary" -> if (exit == 2) 22 else 21
+            type == "exit roundabout" || type == "exit rotary" -> if (exit == 2) 22 else 8
+            type == "fork" && modifier == "straight" -> 16
+            type == "merge" && modifier.contains("right") -> 17
+            type == "merge" && modifier.contains("left") -> 18
+            type == "on ramp" || type == "off ramp" -> if (modifier.contains("left")) 14 else 13
+            type == "new name" || type == "continue" -> 8
+            else -> null
+        }
+        if (fixed != null) {
+            playClipIds(listOf(fixed))
+            return
+        }
         val suffix = when {
-            lower.contains("оңға") -> 149
-            lower.contains("солға") -> 150
-            lower.contains("тура") -> 151
-            else -> null
+            modifier.contains("left") -> 150
+            modifier.contains("right") -> 149
+            else -> 151
         }
-        if (distanceMeters > 0 && suffix != null) {
-            playClipIds(numberClipIds(distanceMeters.coerceIn(0, 10000)) + suffix)
-            return
+        if (type == "turn" || type == "end of road" || type == "fork") {
+            playClipIds(numberClipIds(distance.coerceIn(0, 10000)) + suffix)
+        } else {
+            playClipIds(listOf(directionId))
         }
-        val staticId = when {
-            lower.contains("кері") -> 15
-            lower.contains("оңға") -> 9
-            lower.contains("солға") -> 10
-            lower.contains("тура") -> 8
-            lower.contains("айналма") && lower.contains("екінші") -> 22
-            lower.contains("айналма") -> 21
-            lower.contains("оң жақтағы жолға") -> 13
-            lower.contains("сол жақтағы жолға") -> 14
-            lower.contains("келесі көшеге") && lower.contains("оңға") -> 32
-            lower.contains("келесі көшеге") && lower.contains("солға") -> 33
-            else -> null
-        }
-        if (staticId != null) playClipIds(listOf(staticId))
-        else if (ready) engine?.speak(instruction, TextToSpeech.QUEUE_ADD, null, "bake-navigation-kz-fallback")
     }
 
     fun speakSpeedLimit(limitKmh: Int) {
-        if (selectedLanguage == "kk") {
-            playClipIds(listOf(152) + numberClipIds(limitKmh.coerceIn(0, 10000)) + 153)
-        } else {
-            speak("Внимание. Ограничение скорости $limitKmh километров в час")
-        }
+        if (selectedLanguage == "kk") playClipIds(listOf(152) + numberClipIds(limitKmh.coerceIn(0, 10000)) + 153)
+        else speak("Внимание. Ограничение скорости $limitKmh километров в час")
     }
 
     private fun numberClipIds(value: Int): List<Int> {
-        val ids = mutableListOf<Int>()
+        if (value == 0) return listOf(107)
         var n = value
-        if (n == 0) return listOf(107)
-        val exact = mapOf(1000 to 144, 2000 to 145, 3000 to 146, 5000 to 147, 10000 to 148)
-        if (exact.containsKey(n)) return listOf(exact.getValue(n))
+        val ids = mutableListOf<Int>()
         if (n >= 1000) {
-            val thousands = (n / 1000) * 1000
-            exact[thousands]?.let(ids::add)
+            val thousands = n / 1000
+            ids.addAll(when (thousands) {
+                1 -> listOf(144)
+                2 -> listOf(145)
+                3 -> listOf(146)
+                5 -> listOf(147)
+                else -> numberClipIds(thousands) + 144
+            })
             n %= 1000
         }
         val hundreds = mapOf(100 to 135, 200 to 136, 300 to 137, 400 to 138, 500 to 139, 600 to 140, 700 to 141, 800 to 142, 900 to 143)
         val h = (n / 100) * 100
         if (h > 0) ids.add(hundreds.getValue(h))
         n %= 100
-        val small = mapOf(
-            1 to 108, 2 to 109, 3 to 110, 4 to 111, 5 to 112, 6 to 113, 7 to 114, 8 to 115, 9 to 116,
-            10 to 117, 11 to 118, 12 to 119, 13 to 120, 14 to 121, 15 to 122, 16 to 123, 17 to 124, 18 to 125, 19 to 126,
-            20 to 127, 30 to 128, 40 to 129, 50 to 130, 60 to 131, 70 to 132, 80 to 133, 90 to 134
-        )
+        val small = mapOf(1 to 108, 2 to 109, 3 to 110, 4 to 111, 5 to 112, 6 to 113, 7 to 114, 8 to 115, 9 to 116, 10 to 117, 11 to 118, 12 to 119, 13 to 120, 14 to 121, 15 to 122, 16 to 123, 17 to 124, 18 to 125, 19 to 126, 20 to 127, 30 to 128, 40 to 129, 50 to 130, 60 to 131, 70 to 132, 80 to 133, 90 to 134)
         if (n > 0) {
             small[n]?.let(ids::add) ?: run {
                 val tens = (n / 10) * 10
@@ -207,7 +223,7 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
                 start()
             }
         } catch (_: Exception) {
-            if (ready) engine?.speak(" ", TextToSpeech.QUEUE_ADD, null, "bake-kz-audio-fallback")
+            // Keep route guidance silent rather than speaking an unrelated phrase.
         }
     }
 
@@ -231,8 +247,6 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
 
     fun release() {
         stopPlayback()
-        try { clickTone?.release() } catch (_: Exception) { }
-        clickTone = null
         engine?.stop()
         engine?.shutdown()
         engine = null
