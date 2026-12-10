@@ -223,7 +223,7 @@ class MainActivity : AppCompatActivity() {
    if(distance<=300f&&announcedStepIndex!=nextStepIndex){
     val rounded=(distance/50f).toInt()*50
     val instruction=if(voiceLanguage=="kk")step.instructionKazakh else step.instruction
-    voice.speak(if(rounded>0)"Через $rounded метров: $instruction" else instruction)
+    if(voiceLanguage=="kk")voice.speakNavigationStep(instruction,rounded) else voice.speak(if(rounded>0)"Через $rounded метров: $instruction" else instruction)
     announcedStepIndex=nextStepIndex
    }
    if(distance<=35f){nextStepIndex++;continue}
@@ -302,7 +302,7 @@ class MainActivity : AppCompatActivity() {
    speedText.setTextColor(if(limit!=null&&speed>limit+5)Color.RED else Color.BLACK)
    if(navigating&&limit!=null&&speed>limit+5&&System.currentTimeMillis()-lastOverspeedAnnouncementAt>30000L){
     lastOverspeedAnnouncementAt=System.currentTimeMillis()
-    voice.speak(if(voiceLanguage=="kk")"Назар аударыңыз. Жылдамдық шегі сағатына $limit километр" else "Внимание. Ограничение скорости $limit километров в час")
+    if(voiceLanguage=="kk")voice.speakSpeedLimit(limit) else voice.speak("Внимание. Ограничение скорости $limit километров в час")
    }
    debugText.text="GPS ±${loc.accuracy.toInt()} м  ·  ${if(navigating)"Ведение" else "Ожидание"}"
   },::setStatus)
