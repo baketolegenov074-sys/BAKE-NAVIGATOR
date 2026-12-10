@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - fix/address-gps-route-reset
+      - experiment/kazakh-navigation-voice
 
 permissions:
   contents: write
