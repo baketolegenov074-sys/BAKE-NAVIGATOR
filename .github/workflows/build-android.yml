@@ -591,8 +591,23 @@ jobs:
           test -s "$archive"
           mkdir -p assets/kz_voice/audio
           unzip -jo "$archive" 'audio/*.wav' 'manifest.csv' -d /tmp/bake-kz-voice
-          test "$(find /tmp/bake-kz-voice -maxdepth 1 -name 'kk_*.wav' | wc -l)" -eq 160
           test -s /tmp/bake-kz-voice/manifest.csv
+          python3 - <<'PY'
+          import csv
+          from pathlib import Path
+
+          voice_dir = Path("/tmp/bake-kz-voice")
+          wav_files = {path.name for path in voice_dir.glob("kk_*.wav")}
+          with (voice_dir / "manifest.csv").open(encoding="utf-8-sig", newline="") as stream:
+              manifest_files = {row["Файл"].strip() for row in csv.DictReader(stream) if row.get("Файл")}
+          if len(wav_files) != 158:
+              raise SystemExit(f"Expected 158 WAV recordings from the documented pack, found {len(wav_files)}")
+          if wav_files != manifest_files:
+              missing = sorted(manifest_files - wav_files)
+              extra = sorted(wav_files - manifest_files)
+              raise SystemExit(f"Voice pack and manifest differ; missing={missing}, extra={extra}")
+          print(f"Validated {len(wav_files)} Kazakh WAV recordings against manifest.csv")
+          PY
           cp /tmp/bake-kz-voice/kk_*.wav assets/kz_voice/audio/
           cp /tmp/bake-kz-voice/manifest.csv assets/kz_voice/manifest.csv
           echo "Extracted $(find assets/kz_voice/audio -maxdepth 1 -name 'kk_*.wav' | wc -l) Kazakh WAV phrases"
