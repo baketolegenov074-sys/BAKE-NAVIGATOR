@@ -301,6 +301,19 @@ jobs:
               raise SystemExit("Generated app Gradle file was not found")
 
           app_content = app_gradle.read_text()
+          # Isolate this experimental APK from the production app identity.
+          app_content, application_id_count = re.subn(
+              r"(?m)^(\s*applicationId\s*=\s*)[\"'][^\"']+[\"']",
+              r'\1"kz.bake.navigator.experimental.kazakhvoice"',
+              app_content,
+              count=1,
+          )
+          if application_id_count != 1:
+              raise SystemExit(
+                  f"Expected one generated applicationId to isolate experimental APK, found {application_id_count}"
+              )
+          if 'applicationId = "kz.bake.navigator.experimental.kazakhvoice"' not in app_content:
+              raise SystemExit("Experimental applicationId was not applied")
           if app_gradle.suffix == ".kts":
               # Kotlin 2.3 requires compilerOptions on the top-level Kotlin
               # extension, not inside the Android DSL block.
@@ -387,6 +400,7 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           path = Path("android/app/src/main/AndroidManifest.xml")
           manifest = path.read_text()
           permissions = [
@@ -408,7 +422,14 @@ jobs:
               if permission_name not in manifest:
                   line = f'    <uses-permission android:name="{permission_name}" />\n'
                   manifest = manifest.replace("    <application", line + "    <application", 1)
-          manifest = manifest.replace('android:label="bake_navigator"', 'android:label="BAKE Navigator"')
+          manifest, label_count = re.subn(
+              r'android:label="[^"]*"',
+              'android:label="BAKE Navigator Experimental"',
+              manifest,
+              count=1,
+          )
+          if label_count != 1:
+              raise SystemExit("Could not set the experimental app label")
           service = (
               '        <service android:name=".ScreenRecordingService" android:stopWithTask="false" '
               'android:exported="false" android:foregroundServiceType="mediaProjection" />\n'
@@ -444,6 +465,8 @@ jobs:
           import re
 
           source = Path("lib/main.dart").read_text()
+          if "_useRecordedKazakhVoice = prefs.getBool('recorded_kazakh_voice') ?? true;" not in source:
+              raise SystemExit("Recorded Kazakh WAV voice must default to enabled on fresh installs")
           handler = "Future<void> _toggleOfflineMapFromMap() async {"
           if source.count(handler) != 1:
               raise SystemExit("Expected exactly one map offline-map toggle handler")
