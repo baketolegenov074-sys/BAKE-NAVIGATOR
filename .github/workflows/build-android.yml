@@ -571,6 +571,19 @@ jobs:
           print("Embedded Shymkent MBTiles registered in Flutter assets")
           PY
 
+      - name: Extract bundled Kazakh navigation recordings
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="BAKE_KZ_Voice_Pack (1).zip"
+          test -s "$archive"
+          mkdir -p assets/audio
+          unzip -jo "$archive" 'audio/*.wav' 'manifest.csv' -d /tmp/bake-kz-voice
+          test "$(find /tmp/bake-kz-voice -maxdepth 1 -name 'kk_*.wav' | wc -l)" -eq 160
+          cp /tmp/bake-kz-voice/kk_*.wav assets/audio/
+          cp /tmp/bake-kz-voice/manifest.csv assets/audio/manifest.csv
+          echo "Extracted $(find assets/audio -maxdepth 1 -name 'kk_*.wav' | wc -l) Kazakh WAV phrases"
+
       - name: Install dependencies
         run: flutter pub get
 
