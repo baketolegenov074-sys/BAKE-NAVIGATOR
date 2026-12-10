@@ -1459,17 +1459,15 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       locale.toLowerCase().replaceAll('_', '-').split('-').first;
 
   Future<bool> _prepareSpeechVoice() async {
-    await _tts.setLanguage('ru-RU');
+    await _tts.setLanguage(_navigationLanguage);
     await _tts.setSpeechRate(0.5);
     await _tts.setPitch(1.0);
     return true;
   }
 
   Future<void> _applySelectedVoice() async {
-    // Navigation voice is intentionally fixed to Android's default Russian voice.
-    _selectedVoiceName = null;
-    _selectedVoiceLocale = null;
-    await _tts.setLanguage('ru-RU');
+    // Experimental branch: use the selected navigation language with Android's installed TTS voice.
+    await _tts.setLanguage(_navigationLanguage);
     await _tts.setSpeechRate(0.5);
     await _tts.setPitch(1.0);
   }
@@ -1490,7 +1488,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         if (generation != _speechGeneration) return;
         await _tts.awaitSpeakCompletion(true);
         if (generation != _speechGeneration) return;
-        await _tts.setLanguage('ru-RU');
+        await _tts.setLanguage(_navigationLanguage);
         await _tts.setSpeechRate(0.5);
         await _tts.setPitch(1.0);
         await Future.delayed(const Duration(milliseconds: 250));
