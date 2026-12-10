@@ -1,4 +1,4 @@
-name: Build BAKE Navigator Kotlin APK
+name: Build BAKE Navigator Experimental Kotlin APK
 # Rebuild after removing the legacy Flutter GPS receiver.
 
 on:
@@ -36,7 +36,7 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Build native Android debug APK
+      - name: Build native Android experimental debug APK
         run: gradle assembleDebug --stacktrace --info
 
       - name: Upload Kotlin APK
