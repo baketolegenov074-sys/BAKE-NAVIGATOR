@@ -1447,8 +1447,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
 
   String _normalizeRecordedPhrase(String value) => value
       .toLowerCase()
-      .replaceAll(RegExp(r'[.,!?;:…«»"“”()\-]'), '')
-      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll(RegExp(r'[.,!?;:…«»"“”()\\-]'), '')
+      .replaceAll(RegExp(r'\\s+'), ' ')
       .trim();
 
   Future<void> _loadKazakhRecordedPhrases() async {
@@ -1457,8 +1457,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       final rows = const CsvToListConverter().convert(csvText);
       if (rows.isEmpty) return;
       final headers = rows.first.map((v) => v.toString().trim().toLowerCase()).toList();
-      int findColumn(List<String> terms) => headers.indexWhere(
-          (h) => terms.any((term) => h.contains(term)));
+      int findColumn(List<String> terms) =>
+          headers.indexWhere((h) => terms.any((term) => h.contains(term)));
       final textColumn = findColumn(<String>['phrase', 'text', 'utterance', 'sentence', 'каз', 'қазақ', 'фраз']);
       final fileColumn = findColumn(<String>['filename', 'file', 'audio', 'wav', 'path', 'asset']);
       for (var rowIndex = 1; rowIndex < rows.length; rowIndex++) {
@@ -1466,8 +1466,48 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         if (row.isEmpty) continue;
         String? fileName;
         for (final cell in row) {
-          final candidate = cell.toString().trim().replaceAll('\\', '/');
-          if (RegExp(r'kk_\d+\.wav
+          final candidate = cell.toString().trim().replaceAll('\\\\', '/');
+          if (candidate.toLowerCase().contains('kk_') && candidate.toLowerCase().endsWith('.wav')) {
+            fileName = candidate.split('/').last;
+            break;
+          }
+        }
+        if (fileName == null && fileColumn >= 0 && fileColumn < row.length) {
+          final candidate = row[fileColumn].toString().trim().replaceAll('\\\\', '/');
+          if (candidate.toLowerCase().endsWith('.wav')) fileName = candidate.split('/').last;
+        }
+        final phraseColumn = textColumn >= 0 ? textColumn : (row.length > 1 ? 1 : 0);
+        if (fileName == null || phraseColumn >= row.length) continue;
+        final phrase = row[phraseColumn].toString().trim();
+        if (phrase.isEmpty) continue;
+        _kazakhRecordedPhrases[_normalizeRecordedPhrase(phrase)] = fileName;
+      }
+      _kazakhVoiceAssetsAvailable = _kazakhRecordedPhrases.isNotEmpty;
+    } catch (error) {
+      _kazakhVoiceAssetsAvailable = false;
+      debugPrint('BAKE recorded Kazakh voice manifest unavailable: $error');
+    }
+  }
+
+  Future<bool> _playKazakhRecordedPhrase(String text) async {
+    if (!_useRecordedKazakhVoice ||
+        _normalizeNavigationLanguage(_navigationLanguage) != 'kk-KZ' ||
+        !_kazakhVoiceAssetsAvailable) return false;
+    final fileName = _kazakhRecordedPhrases[_normalizeRecordedPhrase(text)];
+    if (fileName == null) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await _tts.stop();
+      await _kazakhAudioPlayer.setVolume(prefs.getDouble('voice_volume') ?? 1.0);
+      await _kazakhAudioPlayer.play(AssetSource('audio/$fileName'));
+      return true;
+    } catch (error) {
+      debugPrint('BAKE recorded Kazakh voice playback failed: $error');
+      return false;
+    }
+  }
+
+  Future<void> _refreshAvailableVoices() async {
     try {
       final raw = await _tts.getVoices;
       final parsed = <Map<String, String>>[];
