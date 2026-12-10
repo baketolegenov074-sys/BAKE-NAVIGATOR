@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
  private var selectedRouteIndex=0
  private var nextStepIndex=0
  private var announcedStepIndex=-1
+ private var arrivalApproachAnnounced=false
  private var offRouteFixes=0
  private var lastRerouteAt=0L
  private var destination:LatLng?=null
@@ -162,7 +163,7 @@ class MainActivity : AppCompatActivity() {
   val result=alternatives.getOrNull(index)?:return
   selectedRouteIndex=index;routePoints=result.points;activeSteps=result.steps
   nextStepIndex=if(activeSteps.firstOrNull()?.maneuverType=="depart")1 else 0
-  announcedStepIndex=-1;offRouteFixes=0
+  announcedStepIndex=-1;arrivalApproachAnnounced=false;offRouteFixes=0
   mapEngine.setRoute(routePoints)
   routeInfo.text=String.format(Locale.getDefault(),"%.1f км  ·  %d мин",result.distanceMeters/1000.0,(result.durationSeconds/60.0).toInt().coerceAtLeast(1))
   renderRouteOptions()
@@ -220,6 +221,17 @@ class MainActivity : AppCompatActivity() {
    val results=FloatArray(1)
    Location.distanceBetween(point.latitude,point.longitude,step.latitude,step.longitude,results)
    val distance=results[0]
+   if(step.maneuverType=="arrive"){
+    if(distance<=300f&&!arrivalApproachAnnounced){
+     if(voiceLanguage=="kk")voice.speakClip(48) else voice.speak("Приближаемся к пункту назначения")
+     arrivalApproachAnnounced=true
+    }
+    if(distance<=35f){
+     if(voiceLanguage=="kk")voice.speakClip(49) else voice.speak("Вы прибыли в пункт назначения")
+     nextStepIndex++;arrivalApproachAnnounced=false;continue
+    }
+    break
+   }
    if(distance<=300f&&announcedStepIndex!=nextStepIndex){
     val rounded=if(distance<=35f)0 else (((distance+49f)/50f).toInt()*50)
     val instruction=if(voiceLanguage=="kk")step.instructionKazakh else step.instruction
