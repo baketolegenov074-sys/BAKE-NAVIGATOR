@@ -1447,7 +1447,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
 
   String _normalizeRecordedPhrase(String value) => value
       .toLowerCase()
-      .replaceAll(RegExp(r'[.,!?;:…«»"“”()\\-]'), '')
+      .replaceAll(RegExp(r'[.,!?;:…«»"“”()-]'), '')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
@@ -1466,14 +1466,14 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         if (row.isEmpty) continue;
         String? fileName;
         for (final cell in row) {
-          final candidate = cell.toString().trim().replaceAll('\\\\', '/');
+          final candidate = cell.toString().trim();
           if (candidate.toLowerCase().contains('kk_') && candidate.toLowerCase().endsWith('.wav')) {
             fileName = candidate.split('/').last;
             break;
           }
         }
         if (fileName == null && fileColumn >= 0 && fileColumn < row.length) {
-          final candidate = row[fileColumn].toString().trim().replaceAll('\\\\', '/');
+          final candidate = row[fileColumn].toString().trim();
           if (candidate.toLowerCase().endsWith('.wav')) fileName = candidate.split('/').last;
         }
         final phraseColumn = textColumn >= 0 ? textColumn : (row.length > 1 ? 1 : 0);
