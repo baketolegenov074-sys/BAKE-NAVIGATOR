@@ -435,11 +435,22 @@ jobs:
             exit 1
           fi
           loader_calls="$(grep -c '_loadSavedOfflineMap();' lib/main.dart || true)"
-          if [ "$loader_calls" -ne 1 ]; then
-            echo "::error::Saved MBTiles may only load from the explicit offline-map button; found $loader_calls call sites."
+          if [ "$loader_calls" -ne 2 ]; then
+            echo "::error::Expected exactly two explicit offline-map toggle handlers (map and settings); found $loader_calls call sites."
             exit 1
           fi
-          echo "Offline MBTiles uses the app-private directory and explicit user action only."
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("lib/main.dart").read_text()
+          needle = "Future<void> _toggleOfflineMapFromMap() async {"
+          if source.count(needle) != 2:
+              raise SystemExit("Expected map and settings offline-map toggle handlers")
+          for part in source.split(needle)[1:]:
+              body = part.split("\\n  }", 1)[0]
+              if "_loadSavedOfflineMap();" not in body:
+                  raise SystemExit("An explicit offline-map toggle no longer loads the saved map")
+          PY
+          echo "Offline MBTiles loads only from explicit map/settings toggle actions."
 
       - name: Install Valhalla offline routing and Flutter bridge
         run: |
@@ -578,12 +589,13 @@ jobs:
           set -euo pipefail
           archive="BAKE_KZ_Voice_Pack (1).zip"
           test -s "$archive"
-          mkdir -p assets/audio
+          mkdir -p assets/kz_voice/audio
           unzip -jo "$archive" 'audio/*.wav' 'manifest.csv' -d /tmp/bake-kz-voice
           test "$(find /tmp/bake-kz-voice -maxdepth 1 -name 'kk_*.wav' | wc -l)" -eq 160
-          cp /tmp/bake-kz-voice/kk_*.wav assets/audio/
-          cp /tmp/bake-kz-voice/manifest.csv assets/audio/manifest.csv
-          echo "Extracted $(find assets/audio -maxdepth 1 -name 'kk_*.wav' | wc -l) Kazakh WAV phrases"
+          test -s /tmp/bake-kz-voice/manifest.csv
+          cp /tmp/bake-kz-voice/kk_*.wav assets/kz_voice/audio/
+          cp /tmp/bake-kz-voice/manifest.csv assets/kz_voice/manifest.csv
+          echo "Extracted $(find assets/kz_voice/audio -maxdepth 1 -name 'kk_*.wav' | wc -l) Kazakh WAV phrases"
 
       - name: Install dependencies
         run: flutter pub get
