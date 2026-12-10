@@ -1453,7 +1453,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
 
   Future<void> _loadKazakhRecordedPhrases() async {
     try {
-      final csvText = await rootBundle.loadString('assets/audio/manifest.csv');
+      final csvText = await rootBundle.loadString('assets/kz_voice/manifest.csv');
       final rows = const CsvToListConverter().convert(csvText);
       if (rows.isEmpty) return;
       final headers = rows.first.map((v) => v.toString().trim().toLowerCase()).toList();
@@ -1505,7 +1505,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
             .firstWhere((state) => state == PlayerState.stopped)
             .then((_) {}),
       ]);
-      await _kazakhAudioPlayer.play(AssetSource('audio/$fileName'));
+      await _kazakhAudioPlayer.play(AssetSource('kz_voice/audio/$fileName'));
       await playbackFinished;
       return true;
     } catch (error) {
@@ -11759,7 +11759,7 @@ class _NavigatorSettingsScreenState extends State<NavigatorSettingsScreen> {
       final prefs = await SharedPreferences.getInstance();
       await _tts.stop();
       await _kazakhAudioPlayer.setVolume(prefs.getDouble('voice_volume') ?? 1.0);
-      await _kazakhAudioPlayer.play(AssetSource('audio/$fileName'));
+      await _kazakhAudioPlayer.play(AssetSource('kz_voice/audio/$fileName'));
       return true;
     } catch (error) {
       debugPrint('BAKE recorded Kazakh voice playback failed: $error');
