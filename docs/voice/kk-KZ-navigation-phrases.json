@@ -1,0 +1,54 @@
+{
+  "language": "kk-KZ",
+  "voice_type": "android_tts",
+  "status": "phrase_catalog_draft",
+  "notes": [
+    "Бұл мәтіндер Android жүйесіндегі kk-KZ дауысымен оқылады.",
+    "Адам дауысының аудиожазбалары бұл файлда жоқ.",
+    "Қашықтық, көше атауы және жылдамдық мәндері бағдарламада динамикалық түрде беріледі."
+  ],
+  "navigation": {
+    "route_started": "Қозғалыс басталды.",
+    "continue_straight": "Тура жүріңіз.",
+    "turn_left": "Солға бұрылыңыз.",
+    "turn_right": "Оңға бұрылыңыз.",
+    "slight_left": "Сәл солға бұрылыңыз.",
+    "slight_right": "Сәл оңға бұрылыңыз.",
+    "sharp_left": "Солға күрт бұрылыңыз.",
+    "sharp_right": "Оңға күрт бұрылыңыз.",
+    "make_u_turn": "Кері бұрылыңыз.",
+    "keep_left": "Сол жақ жолақпен жүріңіз.",
+    "keep_right": "Оң жақ жолақпен жүріңіз.",
+    "take_exit": "Жол айрығынан шығыңыз.",
+    "roundabout": "Айналма жолға кіріңіз.",
+    "arrive_destination": "Межелі жерге жеттіңіз.",
+    "rerouting": "Бағыт қайта есептеліп жатыр.",
+    "route_not_found": "Бағыт табылмады."
+  },
+  "distance_templates": {
+    "in_meters": "{distance} метрден кейін {instruction}.",
+    "in_kilometers": "{distance} километрден кейін {instruction}.",
+    "now": "Қазір {instruction}."
+  },
+  "road_safety": {
+    "speed_camera_ahead": "Алда жылдамдық камерасы бар.",
+    "speed_limit": "Жылдамдық шектеуі сағатына {speed} километр.",
+    "speeding_warning": "Жылдамдық шегінен асып кеттіңіз. Жылдамдықты азайтыңыз.",
+    "traffic_light_ahead": "Алда бағдаршам бар.",
+    "pedestrian_crossing_ahead": "Алда жаяу жүргіншілер өткелі бар.",
+    "school_zone_ahead": "Алда мектеп аймағы. Жылдамдықты азайтыңыз.",
+    "dangerous_road_ahead": "Алда қауіпті жол бөлігі бар.",
+    "road_work_ahead": "Алда жол жөндеу жұмыстары жүріп жатыр.",
+    "railway_crossing_ahead": "Алда теміржол өткелі бар."
+  },
+  "taxi_events": {
+    "driver_online": "Сіз желіге шықтыңыз.",
+    "new_order": "Сізге жаңа тапсырыс келді.",
+    "pickup_route": "Жолаушыны алып кету орнына бағыт құрылды.",
+    "arrived_pickup": "Алып кету орнына жеттіңіз.",
+    "trip_started": "Сапар басталды.",
+    "destination_route": "Баратын жерге бағыт құрылды.",
+    "trip_finished": "Сапар аяқталды.",
+    "order_cancelled": "Тапсырыс тоқтатылды."
+  }
+}
