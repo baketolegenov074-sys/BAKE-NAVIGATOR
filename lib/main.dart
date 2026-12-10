@@ -1448,7 +1448,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   String _normalizeRecordedPhrase(String value) => value
       .toLowerCase()
       .replaceAll(RegExp(r'[.,!?;:…«»"“”()\\-]'), '')
-      .replaceAll(RegExp(r'\\s+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
   Future<void> _loadKazakhRecordedPhrases() async {
