@@ -128,6 +128,7 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
 
     private fun numberClipIds(value: Int): List<Int> {
         if (value == 0) return listOf(107)
+        if (value == 10000) return listOf(148)
         var n = value
         val ids = mutableListOf<Int>()
         if (n >= 1000) {
