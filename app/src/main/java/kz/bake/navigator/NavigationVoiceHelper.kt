@@ -41,6 +41,10 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
         if (selectedLanguage == "kk") playClipIds(listOf(id))
     }
 
+    fun speakClips(vararg ids: Int) {
+        if (selectedLanguage == "kk") playClipIds(ids.toList())
+    }
+
     fun speakEvent(kazakhClipId: Int, russianText: String) {
         if (selectedLanguage == "kk") playClipIds(listOf(kazakhClipId)) else speak(russianText)
     }
@@ -118,7 +122,7 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
     }
 
     fun speakSpeedLimit(limitKmh: Int) {
-        if (selectedLanguage == "kk") playClipIds(listOf(152) + numberClipIds(limitKmh.coerceIn(0, 10000)) + 153)
+        if (selectedLanguage == "kk") playClipIds(listOf(55, 152) + numberClipIds(limitKmh.coerceIn(0, 10000)) + 153)
         else speak("Внимание. Ограничение скорости $limitKmh километров в час")
     }
 

@@ -193,7 +193,7 @@ class MainActivity : AppCompatActivity() {
   if(deviation>40.0)offRouteFixes++ else{offRouteFixes=0;return}
   val now=System.currentTimeMillis()
   if(offRouteFixes<3||now-lastRerouteAt<15000L)return
-  offRouteFixes=0;lastRerouteAt=now;loadingRoute=true;voice.speakClip(41);voice.speakClip(39)
+  offRouteFixes=0;lastRerouteAt=now;loadingRoute=true;voice.speakClips(41,39)
   setStatus("Отклонение от маршрута: ${deviation.toInt()} м. Перестраиваем…")
   lifecycleScope.launch{
    try{
@@ -221,7 +221,7 @@ class MainActivity : AppCompatActivity() {
    Location.distanceBetween(point.latitude,point.longitude,step.latitude,step.longitude,results)
    val distance=results[0]
    if(distance<=300f&&announcedStepIndex!=nextStepIndex){
-    val rounded=(distance/50f).toInt()*50
+    val rounded=if(distance<=35f)0 else (((distance+49f)/50f).toInt()*50)
     val instruction=if(voiceLanguage=="kk")step.instructionKazakh else step.instruction
     if(voiceLanguage=="kk")voice.speakNavigationStep(step.maneuverType,step.maneuverModifier,step.exitNumber,rounded) else voice.speak(if(rounded>0)"Через $rounded метров: $instruction" else instruction)
     announcedStepIndex=nextStepIndex

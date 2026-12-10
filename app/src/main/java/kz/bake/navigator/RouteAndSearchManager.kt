@@ -21,7 +21,8 @@ class RouteAndSearchManager {
         val maneuverType: String,
         val maneuverModifier: String,
         val exitNumber: Int
-    
+    )
+
     data class RouteResult(
         val points: List<Point>,
         val distanceMeters: Double,
