@@ -24,6 +24,8 @@ dependencies:
   geolocator: 13.0.1
   flutter_compass: 0.8.1
   flutter_tts: 4.2.0
+  audioplayers: ^6.1.0
+  csv: ^6.0.0
   speech_to_text: ^7.3.0
   crypto: ^3.0.6
   http: 1.2.2
@@ -43,3 +45,4 @@ flutter:
     - assets/data/shymkent_camera_candidates.csv
     - assets/data/shymkent_cameras.json
     - assets/data/shymkent_search.json.gz
+    - assets/audio/
