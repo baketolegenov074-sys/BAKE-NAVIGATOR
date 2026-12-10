@@ -2,6 +2,8 @@ package kz.bake.navigator
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import java.io.ByteArrayOutputStream
@@ -17,6 +19,7 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
     private var selectedLanguage = "ru"
     private var player: MediaPlayer? = null
     private var playingFile: File? = null
+    private var clickTone: ToneGenerator? = null
 
     override fun onInit(status: Int) {
         ready = status == TextToSpeech.SUCCESS
@@ -34,6 +37,13 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
         language = requested
         selectedLanguage = "ru"
         return tts.setLanguage(language) >= TextToSpeech.LANG_AVAILABLE
+    }
+
+    fun playButtonClick() {
+        try {
+            if (clickTone == null) clickTone = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
+            clickTone?.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
+        } catch (_: Exception) { }
     }
 
     fun speakClip(id: Int) {
@@ -221,6 +231,8 @@ class NavigationVoiceHelper(private val context: Context) : TextToSpeech.OnInitL
 
     fun release() {
         stopPlayback()
+        try { clickTone?.release() } catch (_: Exception) { }
+        clickTone = null
         engine?.stop()
         engine?.shutdown()
         engine = null

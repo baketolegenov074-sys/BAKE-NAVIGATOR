@@ -105,7 +105,7 @@ class MainActivity : AppCompatActivity() {
    }
    override fun afterTextChanged(s:android.text.Editable?)=Unit
   })
-  findViewById<Button>(R.id.btnSearchClear).apply{contentDescription="Очистить поиск";setOnClickListener{voice.speakEvent(1,"Поиск очищен");searchInput.text.clear();suggestions.visibility=View.GONE}}
+  findViewById<Button>(R.id.btnSearchClear).apply{contentDescription="Очистить поиск";setOnClickListener{voice.playButtonClick();searchInput.text.clear();suggestions.visibility=View.GONE}}
   suggestions.setOnItemClickListener{_,_,index,_->
    val place=suggestions.adapter.getItem(index) as RouteAndSearchManager.Place
    suggestions.visibility=View.GONE;hideKeyboard();searchInput.setText(place.label);searchInput.clearFocus();voice.speakEvent(4,"Адрес выбран, строю маршрут");requestRoute(LatLng(place.lat,place.lon))
@@ -121,9 +121,9 @@ class MainActivity : AppCompatActivity() {
  }
 
  private fun setupControls(){
-  findViewById<Button>(R.id.btnAdmin).setOnClickListener{voice.speakEvent(1,"Открываю панель администратора");startActivity(Intent(this,AdminActivity::class.java))}
-  findViewById<Button>(R.id.btnZoomIn).setOnClickListener{voice.speakEvent(1,"Увеличиваю карту");mapEngine.map?.animateCamera(CameraUpdateFactory.zoomIn())}
-  findViewById<Button>(R.id.btnZoomOut).setOnClickListener{voice.speakEvent(1,"Уменьшаю карту");mapEngine.map?.animateCamera(CameraUpdateFactory.zoomOut())}
+  findViewById<Button>(R.id.btnAdmin).setOnClickListener{voice.playButtonClick();startActivity(Intent(this,AdminActivity::class.java))}
+  findViewById<Button>(R.id.btnZoomIn).setOnClickListener{voice.playButtonClick();mapEngine.map?.animateCamera(CameraUpdateFactory.zoomIn())}
+  findViewById<Button>(R.id.btnZoomOut).setOnClickListener{voice.playButtonClick();mapEngine.map?.animateCamera(CameraUpdateFactory.zoomOut())}
   findViewById<Button>(R.id.btnMyLocation).setOnClickListener{
    val position=realGpsLatLng
    if(position!=null){voice.speakEvent(47,"Показываю ваше местоположение");mapEngine.cameraTo(position,if(navigating)17.0 else 16.0)}
