@@ -435,22 +435,28 @@ jobs:
             exit 1
           fi
           loader_calls="$(grep -c '_loadSavedOfflineMap();' lib/main.dart || true)"
-          if [ "$loader_calls" -ne 2 ]; then
-            echo "::error::Expected exactly two explicit offline-map toggle handlers (map and settings); found $loader_calls call sites."
+          if [ "$loader_calls" -ne 1 ]; then
+            echo "::error::Expected exactly one explicit offline-map toggle loader call; found $loader_calls call sites."
             exit 1
           fi
           python3 - <<'PY'
           from pathlib import Path
+          import re
+
           source = Path("lib/main.dart").read_text()
-          needle = "Future<void> _toggleOfflineMapFromMap() async {"
-          if source.count(needle) != 2:
-              raise SystemExit("Expected map and settings offline-map toggle handlers")
-          for part in source.split(needle)[1:]:
-              body = part.split("\\n  }", 1)[0]
-              if "_loadSavedOfflineMap();" not in body:
-                  raise SystemExit("An explicit offline-map toggle no longer loads the saved map")
+          handler = "Future<void> _toggleOfflineMapFromMap() async {"
+          if source.count(handler) != 1:
+              raise SystemExit("Expected exactly one map offline-map toggle handler")
+          start = source.index(handler)
+          next_method = re.search(r"(?m)^  (?:Future<|void |bool |Widget |String |int |double )", source[start + len(handler):])
+          end = start + len(handler) + next_method.start() if next_method else len(source)
+          body = source[start:end]
+          if body.count("_loadSavedOfflineMap();") != 1:
+              raise SystemExit("The map toggle must load the saved offline map exactly once")
+          if "unawaited(_loadSavedOfflineMap());" not in source:
+              raise SystemExit("Expected the independent bundled-map startup load to remain non-blocking")
           PY
-          echo "Offline MBTiles loads only from explicit map/settings toggle actions."
+          echo "Offline MBTiles startup remains independent; the map toggle has one explicit loader call."
 
       - name: Install Valhalla offline routing and Flutter bridge
         run: |
