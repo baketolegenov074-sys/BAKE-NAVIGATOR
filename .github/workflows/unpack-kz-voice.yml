@@ -1,0 +1,59 @@
+name: Unpack Kazakh navigation voice pack
+
+on:
+  push:
+    branches:
+      - experiment/kazakh-navigation-voice
+    paths:
+      - .github/workflows/unpack-kz-voice.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: experiment/kazakh-navigation-voice
+          fetch-depth: 0
+
+      - name: Extract and validate voice pack
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+
+          archive = Path("BAKE_KZ_Voice_Pack_unpacked.zip")
+          target = Path("assets/kz_voice")
+          if not archive.is_file():
+              raise SystemExit("Voice ZIP not found")
+          with zipfile.ZipFile(archive) as z:
+              names = [n for n in z.namelist() if not n.endswith("/")]
+              wavs = [n for n in names if n.lower().endswith(".wav")]
+              csvs = [n for n in names if n.lower().endswith(".csv")]
+              readmes = [n for n in names if n.lower().endswith(".md")]
+              if len(names) != 160 or len(wavs) != 158 or len(csvs) != 1 or len(readmes) != 1:
+                  raise SystemExit(f"Unexpected archive contents: total={len(names)}, wav={len(wavs)}, csv={len(csvs)}, md={len(readmes)}")
+              for name in names:
+                  p = Path(name)
+                  if p.is_absolute() or ".." in p.parts:
+                      raise SystemExit(f"Unsafe archive path: {name}")
+              z.extractall(target)
+          print(f"Extracted {len(wavs)} WAV, {len(csvs)} CSV, {len(readmes)} README into {target}")
+          PY
+
+      - name: Commit extracted files
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f .github/workflows/unpack-kz-voice.yml
+          git add assets/kz_voice
+          git add -u .github/workflows/unpack-kz-voice.yml || true
+          git commit -m "Add extracted Kazakh navigation voice pack"
+          git push origin HEAD:experiment/kazakh-navigation-voice
