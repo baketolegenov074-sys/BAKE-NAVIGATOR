@@ -1499,7 +1499,14 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       final prefs = await SharedPreferences.getInstance();
       await _tts.stop();
       await _kazakhAudioPlayer.setVolume(prefs.getDouble('voice_volume') ?? 1.0);
+      final playbackFinished = Future.any<void>([
+        _kazakhAudioPlayer.onPlayerComplete.first.then((_) {}),
+        _kazakhAudioPlayer.onPlayerStateChanged
+            .firstWhere((state) => state == PlayerState.stopped)
+            .then((_) {}),
+      ]);
       await _kazakhAudioPlayer.play(AssetSource('audio/$fileName'));
+      await playbackFinished;
       return true;
     } catch (error) {
       debugPrint('BAKE recorded Kazakh voice playback failed: $error');
