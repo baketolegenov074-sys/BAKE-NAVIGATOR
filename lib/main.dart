@@ -1431,7 +1431,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       _navigationLanguage = _normalizeNavigationLanguage(prefs.getString('navigation_language') ?? 'ru-RU');
       _selectedVoiceName = prefs.getString('voice_name');
       _selectedVoiceLocale = prefs.getString('voice_locale');
-      _useRecordedKazakhVoice = prefs.getBool('recorded_kazakh_voice') ?? false;
+      _useRecordedKazakhVoice = prefs.getBool('recorded_kazakh_voice') ?? true;
       await _loadKazakhRecordedPhrases();
       await _tts.awaitSpeakCompletion(true);
       await _tts.setLanguage(_navigationLanguage);
