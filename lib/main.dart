@@ -2251,6 +2251,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     _searchController.dispose();
     _searchFocusNode.dispose();
     _tts.stop();
+    unawaited(_kazakhAudioPlayer.dispose());
     _roadAlertService.dispose();
     super.dispose();
   }
