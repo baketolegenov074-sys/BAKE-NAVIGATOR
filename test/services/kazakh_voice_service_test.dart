@@ -2,6 +2,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:bake_navigator/services/kazakh_voice_service.dart';
 
 void main() {
+  group('Navigation prompt deduplication', () {
+    test('does not repeat a stage for the same maneuver after reroute', () {
+      final tracker = NavigationPromptTracker();
+      expect(tracker.shouldAnnounce('turn|right|42.34170|69.59010', 1), isTrue);
+      expect(tracker.shouldAnnounce('turn|right|42.34170|69.59010', 1), isFalse);
+      expect(tracker.shouldAnnounce('turn|right|42.34170|69.59010', 2), isTrue);
+      expect(tracker.shouldAnnounce('turn|right|42.34170|69.59010', 2), isFalse);
+    });
+
+    test('allows a different maneuver and a new navigation session', () {
+      final tracker = NavigationPromptTracker();
+      expect(tracker.shouldAnnounce('turn|right|42.34170|69.59010', 1), isTrue);
+      expect(tracker.shouldAnnounce('turn|left|42.34200|69.59100', 1), isTrue);
+      tracker.clear();
+      expect(tracker.shouldAnnounce('turn|right|42.34170|69.59010', 1), isTrue);
+    });
+  });
+
   group('Kazakh navigation distance clips', () {
     final voice = KazakhVoiceService();
 
