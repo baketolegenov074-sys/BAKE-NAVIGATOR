@@ -2568,16 +2568,19 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
               )
             : 0;
         if (!managedExists || managedLength < 100000) {
-          final temporary = File('${archiveFile.path}.download');
-          final response = await http
-              .get(Uri.parse(
-                'https://github.com/baketolegenov074-sys/BAKE-NAVIGATOR/releases/download/shymkent-valhalla-latest/shymkent-valhalla.tar',
-              ))
-              .timeout(const Duration(minutes: 5));
-          if (response.statusCode != 200 || response.bodyBytes.length < 100000) {
-            throw Exception('Не удалось скачать дорожный граф Шымкента (HTTP ${response.statusCode}).');
+          // The road graph is shipped inside the APK. Copy it to private app
+          // storage once; offline routing never needs a first-run download.
+          final bundledGraph =
+              await rootBundle.load('assets/data/shymkent-valhalla.tar');
+          final graphBytes = bundledGraph.buffer.asUint8List(
+            bundledGraph.offsetInBytes,
+            bundledGraph.lengthInBytes,
+          );
+          if (graphBytes.length < 100000) {
+            throw Exception('В APK отсутствует полный архив дорожного графа Шымкента.');
           }
-          await temporary.writeAsBytes(response.bodyBytes, flush: true);
+          final temporary = File('${archiveFile.path}.download');
+          await temporary.writeAsBytes(graphBytes, flush: true);
           if (await archiveFile.exists()) await archiveFile.delete();
           await temporary.rename(archiveFile.path);
         }
@@ -7073,14 +7076,15 @@ _navigationMatchedLocation = null;
           destination.latitude <= 42.53 &&          destination.longitude >= 69.35 &&
           destination.longitude <= 69.90;
       if (_routeStops.isEmpty && isInsideShymkentGraph) {
-        if (!_valhallaReady) {
-          // Never block route calculation on downloading or initializing the graph.
-          // It continues in the background for the next route.
-          unawaited(_ensureValhallaReady());
+        // A route request waits for the bundled graph to be copied and the
+        // native engine to initialize. It never races the background setup.
+        final localRouterReady =
+            _valhallaReady || await _ensureValhallaReady();
+        if (!localRouterReady) {
           routingNotice = AppLocale.pick(
-            'Офлайн-граф подключается в фоне. Используем интернет-маршрут.',
-            'Офлайн графы фонда қосылуда. Интернет маршрутын қолданамыз.',
-            'Offline graph is preparing in the background. Using online routing.',
+            'Офлайн-граф Шымкента не удалось подготовить. При наличии сети попробуем интернет-маршрут.',
+            'Шымкент офлайн графын дайындау мүмкін болмады. Желі болса, интернет маршрутын қолданамыз.',
+            'Could not prepare the Shymkent offline graph. Trying online routing if a network is available.',
           );
         } else {
           try {
@@ -7097,17 +7101,12 @@ _navigationMatchedLocation = null;
             if (raw == null || raw.isEmpty) {
               throw Exception('Пустой ответ офлайн-маршрутизатора.');
             }
-            // Native Valhalla routing already runs on its dedicated Kotlin
-            // worker. Decode the potentially large GeoJSON response off the UI
-            // isolate as well, so map gestures and GPS rendering stay responsive.
+            // Decode the native response away from the UI isolate.
             final localData = await compute(
               _decodeValhallaRouteResponseInBackground,
               raw,
             );
             final localRoutes = (localData['routes'] as List?) ?? const [];
-            // The shared route renderer expects OSRM-compatible GeoJSON geometry.
-            // Reject malformed Valhalla responses here so the online fallback runs
-            // instead of failing later while drawing the route.
             final usableLocalRoutes = localRoutes.where((route) {
               if (route is! Map<String, dynamic>) return false;
               final geometry = route['geometry'];
