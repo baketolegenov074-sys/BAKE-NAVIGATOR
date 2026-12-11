@@ -5332,9 +5332,9 @@ _navigationMatchedLocation = null;
     final distanceText = meters >= 1000
         ? _localized('${(meters / 1000).toStringAsFixed(1)} километра', '${(meters / 1000).toStringAsFixed(1)} километр', '${(meters / 1000).toStringAsFixed(1)} kilometers')
         : _localized('${meters.round()} метров', '${meters.round()} метр', '${meters.round()} meters');
-    // The 500 m / 150 m / turn-now stages below own all prompts within 500 m.
-    // Avoid a late exact-distance prompt competing with the staged announcement.
-    if (meters <= 500) return;
+    // Only announce long-distance guidance from 1 km away.
+    // The approach is handled by the single 300 m and 100 m maneuver stages.
+    if (meters < 1000) return;
     if (_voiceMode >= 2) {
       if (_navigationLanguage == 'kk-KZ') {
         final exitNumber = RegExp(r'(?:екінші|втор(?:ой|ую)|\b2\b)', caseSensitive: false)
@@ -6487,16 +6487,15 @@ _navigationMatchedLocation = null;
 
     // HUD, voice prompts and maneuver switching share one monotonic route distance.
     final isArrivalInstruction = _instructionIndex + 1 >= _instructions.length;
-    // Arrival is not an ordinary maneuver: announce one approach cue only
-    // within 150 m, then announce arrival when the destination is reached.
-    // Stage 1 and 2 voice clips are fixed at 500 m and 150 m respectively.
+    // Arrival keeps its single 150 m approach cue. Ordinary maneuvers
+    // have exactly two distance prompts: 300 m, then 100 m, then turn-now.
     final stage = isArrivalInstruction
         ? (meters <= 150 ? 1 : 0)
         : (meters <= 35
             ? 3
-            : meters <= 150
+            : meters <= 100
                 ? 2
-                : (meters >= 350 && meters <= 500 ? 1 : 0));
+                : (meters > 100 && meters <= 300 ? 1 : 0));
     if (stage > _announcedManeuverStage) {
       _announcedManeuverStage = stage;
       unawaited(AppDiagnosticsScreen.recordTripEvent(
@@ -6511,9 +6510,9 @@ _navigationMatchedLocation = null;
                 'Destination in 150 meters.',
               )
             : stage == 1
-                ? _localized('Через 500 метров: ${target.text}', '500 метрден кейін: ${target.text}', 'In 500 meters: ${target.text}')
+                ? _localized('Через 300 метров: ${target.text}', '300 метрден кейін: ${target.text}', 'In 300 meters: ${target.text}')
                 : stage == 2
-                    ? _localized('Через 150 метров: ${target.text}', '150 метрден кейін: ${target.text}', 'In 150 meters: ${target.text}')
+                    ? _localized('Через 100 метров: ${target.text}', '100 метрден кейін: ${target.text}', 'In 100 meters: ${target.text}')
                     : target.text;
         if (_navigationLanguage == 'kk-KZ') {
           if (isArrivalInstruction) {
@@ -6523,9 +6522,8 @@ _navigationMatchedLocation = null;
               type: target.maneuverType,
               modifier: target.maneuverModifier,
               exit: 0,
-              // Use the exact recorded announcement distances. Passing the live GPS
-              // distance here caused inconsistent values and could skip the 150 m cue.
-              distanceMeters: stage == 1 ? 500 : stage == 2 ? 150 : 0,
+              // Use the exact recorded announcement distances: 300 m, then 100 m.
+              distanceMeters: stage == 1 ? 300 : stage == 2 ? 100 : 0,
             ));
           }
         } else {
