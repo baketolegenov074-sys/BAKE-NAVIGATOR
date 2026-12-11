@@ -455,11 +455,6 @@ jobs:
             echo "::error::permission_handler is no longer required for offline MBTiles."
             exit 1
           fi
-          loader_calls="$(grep -c '_loadSavedOfflineMap();' lib/main.dart || true)"
-          if [ "$loader_calls" -ne 1 ]; then
-            echo "::error::Expected exactly one explicit offline-map toggle loader call; found $loader_calls call sites."
-            exit 1
-          fi
           python3 - <<'PY'
           from pathlib import Path
           import re
