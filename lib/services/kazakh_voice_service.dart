@@ -3,6 +3,27 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// Tracks each maneuver's spoken distance stages across GPS callbacks and reroutes.
+class NavigationPromptTracker {
+  final Map<String, int> _announcedStages = <String, int>{};
+
+  bool shouldAnnounce(String maneuverKey, int stage) {
+    if (stage <= 0 || stage <= (_announcedStages[maneuverKey] ?? 0)) {
+      return false;
+    }
+    _announcedStages[maneuverKey] = stage;
+    return true;
+  }
+
+  void markAnnounced(String maneuverKey, int stage) {
+    if (stage > (_announcedStages[maneuverKey] ?? 0)) {
+      _announcedStages[maneuverKey] = stage;
+    }
+  }
+
+  void clear() => _announcedStages.clear();
+}
+
 /// Plays bundled Kazakh navigation recordings without Android system TTS.
 class KazakhVoiceService {
   static const MethodChannel _channel =
