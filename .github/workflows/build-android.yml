@@ -607,6 +607,25 @@ jobs:
           print("Embedded Shymkent MBTiles registered in Flutter assets")
           PY
 
+      - name: Bundle verified Shymkent Valhalla graph into APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets/data
+          archive="assets/data/shymkent-valhalla.tar"
+          curl --fail --location --silent --show-error \
+            --retry 3 --retry-all-errors --retry-delay 5 \
+            --connect-timeout 30 --max-time 300 \
+            "https://github.com/baketolegenov074-sys/BAKE-NAVIGATOR/releases/download/shymkent-valhalla-latest/shymkent-valhalla.tar" \
+            --output "$archive"
+          expected="0e6ecc9594d287c7b01d34e00a515991bf43f404c67a63b5998c969b74abbf59"
+          actual="$(sha256sum "$archive" | awk '{print $1}')"
+          test "$actual" = "$expected" || {
+            echo "::error::Shymkent Valhalla archive checksum mismatch: $actual"
+            exit 1
+          }
+          test "$(stat -c%s "$archive")" -gt 1000000
+          echo "Verified bundled Valhalla graph: $(du -h "$archive" | cut -f1)"
       - name: Extract bundled Kazakh navigation recordings
         shell: bash
         run: |
