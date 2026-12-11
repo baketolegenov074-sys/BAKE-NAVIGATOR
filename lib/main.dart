@@ -2173,41 +2173,9 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       );
     }
   }
-  // Keep the complete Valhalla/OSRM geometry. Round only pronounced joints
-  // with one conservative Chaikin pass; route progress continues using raw points.
-  List<LatLng> _simplifyRouteForDisplay(List<LatLng> points) {
-    if (points.length < 2) return points;
-
-    final uniquePoints = <LatLng>[points.first];
-    for (final point in points.skip(1)) {
-      final previous = uniquePoints.last;
-      final distance = Geolocator.distanceBetween(
-        previous.latitude,
-        previous.longitude,
-        point.latitude,
-        point.longitude,
-      );
-      if (distance >= 1.0) uniquePoints.add(point);
-    }
-
-    if (uniquePoints.length < 2) return uniquePoints;
-
-    final result = <LatLng>[uniquePoints.first];
-    for (var i = 0; i < uniquePoints.length - 1; i++) {
-      final p0 = uniquePoints[i];
-      final p1 = uniquePoints[i + 1];
-      result.add(LatLng(
-        0.85 * p0.latitude + 0.15 * p1.latitude,
-        0.85 * p0.longitude + 0.15 * p1.longitude,
-      ));
-      result.add(LatLng(
-        0.15 * p0.latitude + 0.85 * p1.latitude,
-        0.15 * p0.longitude + 0.85 * p1.longitude,
-      ));
-    }
-    result.add(uniquePoints.last);
-    return result;
-  }
+  // Render the routing engine's geometry without smoothing or corner cutting.
+  // This preserves exact bends, junctions, and roundabout shapes from Valhalla.
+  List<LatLng> _simplifyRouteForDisplay(List<LatLng> points) => points;
 
   Future<void> _setKeepScreenOn(bool enabled) async {
     try {
