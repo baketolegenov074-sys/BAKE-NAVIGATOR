@@ -55,7 +55,7 @@ class MainActivity : AppCompatActivity() {
  private var offRouteFixes=0
  private var lastRerouteAt=0L
  private var destination:LatLng?=null
- private var voiceLanguage="ru"
+ private var voiceLanguage="kk"
  private var speedLimitKmh:Int?=null
  private var lastSpeedLimitLookupAt=0L
  private var lastOverspeedAnnouncementAt=0L
@@ -86,6 +86,9 @@ class MainActivity : AppCompatActivity() {
   speedText=findViewById(R.id.tvSpeed);routeOptionsView=findViewById(R.id.routeOptions);voiceLanguageButton=findViewById(R.id.btnVoiceLanguage)
   mapView.onCreate(savedInstanceState)
   mapEngine=MapEngineManager(this,lifecycleScope);locationManager=IndependentGpsEngine(this);routeSimulation=RouteSimulationManager(lifecycleScope);voice=NavigationVoiceHelper(this)
+  voiceLanguage=getSharedPreferences("bake_navigator_voice",MODE_PRIVATE).getString("language","kk")?: "kk"
+  if(!voice.setLanguage(voiceLanguage)){voiceLanguage="kk";voice.setLanguage("kk")}
+  voiceLanguageButton.text=voiceLanguage.uppercase(Locale.ROOT)
   mapEngine.loadLogo(findViewById(R.id.maptoolkitLogo))
   findViewById<View>(R.id.maptoolkitLogo).setOnClickListener{openCredit("https://maptoolkit.com/copyright")}
   findViewById<View>(R.id.maptoolkitCredit).setOnClickListener{openCredit("https://maptoolkit.com/copyright")}
@@ -134,7 +137,7 @@ class MainActivity : AppCompatActivity() {
   findViewById<Button>(R.id.btnReset).setOnClickListener{resetRoute()}
   voiceLanguageButton.setOnClickListener{
    val next=if(voiceLanguage=="ru")"kk" else "ru"
-   if(voice.setLanguage(next)){voiceLanguage=next;voiceLanguageButton.text=next.uppercase(Locale.ROOT);if(next=="kk")voice.speakClip(6) else voice.speak("Голосовой режим: русский");setStatus(if(next=="kk")"Голос: казахский" else "Голос: русский")}
+   if(voice.setLanguage(next)){voiceLanguage=next;getSharedPreferences("bake_navigator_voice",MODE_PRIVATE).edit().putString("language",next).apply();voiceLanguageButton.text=next.uppercase(Locale.ROOT);if(next=="kk")voice.speakClip(6) else voice.speak("Голосовой режим: русский");setStatus(if(next=="kk")"Голос: казахский" else "Голос: русский")}
    else Toast.makeText(this,if(next=="kk")"Казахский голос недоступен в системном TTS" else "Русский голос недоступен",Toast.LENGTH_LONG).show()
   }
   findViewById<Button>(R.id.btnSimulate).setOnClickListener{
