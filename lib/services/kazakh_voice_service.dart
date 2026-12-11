@@ -159,7 +159,9 @@ class KazakhVoiceService {
       if (distance == 300 && normalizedModifier == 'left') fixed = 26;
       if (distance == 200 && normalizedModifier == 'right') fixed = 27;
       if (distance == 200 && normalizedModifier == 'left') fixed = 28;
-      if (distance == 100) fixed = 29;
+      // At 100 m, speak the direction as well as the distance.
+      // The generic legacy clip 29 omitted left/right.
+
       if (distance == 50 && normalizedModifier == 'right') fixed = 30;
       if (distance == 50 && normalizedModifier == 'left') fixed = 31;
     } else if (normalizedType.contains('roundabout') || normalizedType == 'rotary') {
