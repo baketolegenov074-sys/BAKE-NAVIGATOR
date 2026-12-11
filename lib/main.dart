@@ -6480,7 +6480,6 @@ _navigationMatchedLocation = null;
                 : (meters > 100 && meters <= 300 ? 1 : 0));
     final maneuverKey = _maneuverAnnouncementKey(target);
     if (_maneuverPromptTracker.shouldAnnounce(maneuverKey, stage)) {
-      _maneuverPromptTracker.markAnnounced(maneuverKey, stage);
       unawaited(AppDiagnosticsScreen.recordTripEvent(
         'Этап подсказки манёвра',
         'Этап: $stage; манёвр: ${target.text}; расстояние: ${meters.toStringAsFixed(1)} м; тип: ${target.maneuverType}; направление: ${target.maneuverModifier}; данные полос: ${target.laneGuidance.isEmpty ? 'отсутствуют в маршруте' : target.laneGuidance.map((value) => value ? 'разрешена' : 'не рекомендована').join(', ')}.',
