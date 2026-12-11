@@ -2554,7 +2554,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
 
       if (archiveFile == null) {
         if (mounted) {
-          setState(() => _valhallaStatus = 'Загружаем дорожный граф Шымкента…');
+          setState(() => _valhallaStatus = 'Подготавливаем встроенный дорожный граф Шымкента…');
         }
         final directory = await getApplicationSupportDirectory();
         archiveFile = File('${directory.path}/shymkent-valhalla.tar');
@@ -2588,7 +2588,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
 
       final validationTimer = Stopwatch()..start();
       final archiveValid = await hasValidShymkentValhallaSha256(archiveFile)
-          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+          .timeout(const Duration(seconds: 20), onTimeout: () => false);
       validationTimer.stop();
       MapStartupDiagnostics.instance.recordStage(
         'ПРОВЕРКА АРХИВА VALHALLA',
@@ -11831,7 +11831,7 @@ class _NavigatorSettingsScreenState extends State<NavigatorSettingsScreen> {
                             label: const Text('Отключить офлайн-маршрутизатор'),
                           ),
                         const Text(
-                          'Дорожный граф Шымкента загружается и подключается автоматически один раз, затем хранится на телефоне. Для других районов и при ошибке офлайн-графа используется интернет-маршрут, если сеть доступна.',
+                          'Дорожный граф Шымкента уже включён в APK. При первом запуске он копируется во внутреннюю память и подключается автоматически. Для других районов используется интернет-маршрут, если сеть доступна.',
                           style: TextStyle(fontSize: 12, color: Colors.black54),
                         ),
                       ],
