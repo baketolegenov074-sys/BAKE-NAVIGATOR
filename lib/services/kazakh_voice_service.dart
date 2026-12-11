@@ -15,12 +15,6 @@ class NavigationPromptTracker {
     return true;
   }
 
-  void markAnnounced(String maneuverKey, int stage) {
-    if (stage > (_announcedStages[maneuverKey] ?? 0)) {
-      _announcedStages[maneuverKey] = stage;
-    }
-  }
-
   void clear() => _announcedStages.clear();
 }
 
