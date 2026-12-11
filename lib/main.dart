@@ -2413,7 +2413,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
 
       final validationTimer = Stopwatch()..start();
       final archiveValid = await hasValidShymkentValhallaSha256(archiveFile)
-          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+          .timeout(const Duration(seconds: 30), onTimeout: () => false);
       validationTimer.stop();
       MapStartupDiagnostics.instance.recordStage(
         'ПРОВЕРКА АРХИВА VALHALLA',
@@ -6949,7 +6949,7 @@ _navigationMatchedLocation = null;
                 'endLon': destination.longitude,
                 'costing': _walkingMode ? 'pedestrian' : 'auto',
               },
-            ).timeout(const Duration(seconds: 2));
+            ).timeout(const Duration(seconds: 30));
             if (raw == null || raw.isEmpty) {
               throw Exception('Пустой ответ офлайн-маршрутизатора.');
             }
@@ -7019,7 +7019,7 @@ _navigationMatchedLocation = null;
         final response = await http.get(
           uri,
           headers: const {'User-Agent': 'BAKE-Navigator/1.0 (Android navigation app)'},
-        ).timeout(Duration(seconds: _walkingMode ? 12 : (isIntercityDriving ? 15 : 5)));
+        ).timeout(Duration(seconds: _walkingMode ? 25 : (isIntercityDriving ? 30 : 25)));
         if (response.statusCode != 200) throw Exception(AppLocale.pick('Сервис маршрутов временно недоступен.', 'Маршрут қызметі уақытша қолжетімсіз.', 'Route service is temporarily unavailable.'));
         routeData = jsonDecode(response.body) as Map<String, dynamic>;
       }
@@ -11481,7 +11481,7 @@ class _NavigatorSettingsScreenState extends State<NavigatorSettingsScreen> {
     setState(() => _importingValhallaExtract = true);
     try {
       final ready = await widget.onRetryValhalla().timeout(
-        const Duration(seconds: 2),
+        const Duration(minutes: 6),
         onTimeout: () => false,
       );
       final prefs = await SharedPreferences.getInstance();
