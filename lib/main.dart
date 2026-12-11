@@ -1566,17 +1566,54 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
 
     try {
       final normalized = _normalizeRecordedPhrase(text);
-      var fileName = _kazakhRecordedPhrases[normalized];
-      if (fileName != null) {
-        await _playKazakhAssetSequence(<String>[fileName]);
+      final exactFile = _kazakhRecordedPhrases[normalized];
+      if (exactFile != null) {
+        await _playKazakhAssetSequence(<String>[exactFile]);
         return true;
       }
 
-      // Route cues are deliberately assembled from the bundled Kazakh voice.
-      // This prevents Android from silently substituting an English TTS voice.
-      final distanceMatch = RegExp(
-        r'^\\s*(\\d+)\\s*метрден кейін\\s*:?\\s*(.+?)\\s*\\.?\\s*
+      // Match dynamic distance prompts and assemble them only from Kazakh WAV clips.
+      const marker = ' метрден кейін ';
+      final markerIndex = normalized.indexOf(marker);
+      if (markerIndex > 0) {
+        final meters = int.tryParse(normalized.substring(0, markerIndex).trim());
+        final maneuverText = normalized.substring(markerIndex + marker.length).trim();
+        if (meters != null) {
+          final assets = _kazakhDistanceManeuverAssets(meters, maneuverText);
+          if (assets != null) {
+            await _playKazakhAssetSequence(assets);
+            return true;
+          }
 
+          // If there is no distance template for this maneuver, play its
+          // closest complete recorded Kazakh instruction instead of foreign TTS.
+          final maneuverMatches = _kazakhRecordedPhrases.entries
+              .where((entry) => maneuverText == entry.key ||
+                  maneuverText.startsWith(entry.key + ' '))
+              .toList()
+            ..sort((a, b) => b.key.length.compareTo(a.key.length));
+          if (maneuverMatches.isNotEmpty) {
+            await _playKazakhAssetSequence(<String>[maneuverMatches.first.value]);
+            return true;
+          }
+        }
+      }
+
+      // Road names may follow a complete recorded maneuver.
+      final prefixMatches = _kazakhRecordedPhrases.entries
+          .where((entry) => normalized.startsWith(entry.key + ' '))
+          .toList()
+        ..sort((a, b) => b.key.length.compareTo(a.key.length));
+      if (prefixMatches.isNotEmpty) {
+        await _playKazakhAssetSequence(<String>[prefixMatches.first.value]);
+        return true;
+      }
+      return false;
+    } catch (error) {
+      debugPrint('BAKE recorded Kazakh voice playback failed: $error');
+      return false;
+    }
+  }
   Future<void> _refreshAvailableVoices() async {
     try {
       final raw = await _tts.getVoices;
