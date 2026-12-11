@@ -1123,7 +1123,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   bool _mapFollowEnabled = true;
   bool _headingUpGestureActive = false;
   Timer? _headingUpResumeTimer;
-  int _announcedManeuverStage = 0;
+  final NavigationPromptTracker _maneuverPromptTracker = NavigationPromptTracker();
+  final Set<String> _longDistancePromptedManeuvers = <String>{};
   int _offRouteSamples = 0;
   DateTime? _lastAutomaticReroute;
   DateTime? _plannedDeparture;  String _message = '';
@@ -4753,7 +4754,8 @@ _navigationMatchedLocation = null;
       _instructions = [];
       _navigationActive = false;
       _instructionIndex = 0;
-      _announcedManeuverStage = 0;
+      _maneuverPromptTracker.clear();
+      _longDistancePromptedManeuvers.clear();
       _routeDistanceMeters = null;
       _routeDurationSeconds = null;
       _remainingRouteDistanceMeters.value = null;
@@ -5156,7 +5158,8 @@ _navigationMatchedLocation = null;
           ? null
           : _projectVehicleToActiveRoute(_currentLocation!);
       _navigationAlternativesCleared = false;
-      _announcedManeuverStage = 0;
+      _maneuverPromptTracker.clear();
+      _longDistancePromptedManeuvers.clear();
       _instructionIndex = _instructions.isNotEmpty && _instructions.length > 1 ? 1 : 0;
       _message = _currentLocation == null
           ? AppLocale.pick('Маршрут запущен. Ожидаем сигнал GPS — движение и подсказки начнутся после получения координат.', 'Маршрут басталды. GPS сигналы күтілуде — координат алынған соң қозғалыс пен нұсқаулар басталады.', 'Route started. Waiting for GPS; tracking and guidance will begin when a location fix arrives.')
@@ -5222,7 +5225,8 @@ _navigationMatchedLocation = null;
       _routeDistanceMeters = null;
       _routeDurationSeconds = null;
       _remainingRouteDistanceMeters.value = null;
-      _announcedManeuverStage = 0;
+      _maneuverPromptTracker.clear();
+      _longDistancePromptedManeuvers.clear();
       _offRouteSamples = 0;
       _message = '';
       _searchController.clear();
@@ -5258,7 +5262,8 @@ _navigationMatchedLocation = null;
       _routeDistanceMeters = null;
       _routeDurationSeconds = null;
       _remainingRouteDistanceMeters.value = null;
-      _announcedManeuverStage = 0;
+      _maneuverPromptTracker.clear();
+      _longDistancePromptedManeuvers.clear();
       _offRouteSamples = 0;
       _message = AppLocale.tr('Навигация завершена.');
       _searchController.clear();
@@ -5302,7 +5307,9 @@ _navigationMatchedLocation = null;
         : _localized('${meters.round()} метров', '${meters.round()} метр', '${meters.round()} meters');
     // Only announce long-distance guidance from 1 km away.
     // The approach is handled by the single 300 m and 100 m maneuver stages.
-    if (meters < 1000) return;
+    if (meters < 1000 || _voiceMode < 2) return;
+    final maneuverKey = _maneuverAnnouncementKey(instruction);
+    if (!_longDistancePromptedManeuvers.add(maneuverKey)) return;
     if (_voiceMode >= 2) {
       if (_navigationLanguage == 'kk-KZ') {
         final exitNumber = RegExp(r'(?:екінші|втор(?:ой|ую)|\b2\b)', caseSensitive: false)
@@ -6441,6 +6448,13 @@ _navigationMatchedLocation = null;
     return matched;
   }
 
+  String _maneuverAnnouncementKey(RouteInstruction instruction) {
+    final point = instruction.location;
+    return '${instruction.maneuverType}|${instruction.maneuverModifier}|'
+        '${point.latitude.toStringAsFixed(5)}|'
+        '${point.longitude.toStringAsFixed(5)}';
+  }
+
   void _updateNavigationProgress(LatLng position) {
     if (!_navigationActive || _isBuildingRoute ||
         _instructionIndex >= _instructions.length) return;
@@ -6464,8 +6478,9 @@ _navigationMatchedLocation = null;
             : meters <= 100
                 ? 2
                 : (meters > 100 && meters <= 300 ? 1 : 0));
-    if (stage > _announcedManeuverStage) {
-      _announcedManeuverStage = stage;
+    final maneuverKey = _maneuverAnnouncementKey(target);
+    if (_maneuverPromptTracker.shouldAnnounce(maneuverKey, stage)) {
+      _maneuverPromptTracker.markAnnounced(maneuverKey, stage);
       unawaited(AppDiagnosticsScreen.recordTripEvent(
         'Этап подсказки манёвра',
         'Этап: $stage; манёвр: ${target.text}; расстояние: ${meters.toStringAsFixed(1)} м; тип: ${target.maneuverType}; направление: ${target.maneuverModifier}; данные полос: ${target.laneGuidance.isEmpty ? 'отсутствуют в маршруте' : target.laneGuidance.map((value) => value ? 'разрешена' : 'не рекомендована').join(', ')}.',
@@ -6531,7 +6546,8 @@ _navigationMatchedLocation = null;
       _invalidateQueuedSpeech();
       setState(() {
         _instructionIndex++;
-        _announcedManeuverStage = 0;
+        // The next instruction has a different stable key; keep previous
+        // stage history so a reroute cannot replay the same maneuver prompt.
       });
       unawaited(_speakCurrentInstruction());
     }
@@ -6858,7 +6874,7 @@ _navigationMatchedLocation = null;
     final resumeNavigation = automaticReroute && _navigationActive;
     if (automaticReroute) {
       _invalidateQueuedSpeech();
-      _announcedManeuverStage = 0;
+      // Preserve prompt history across automatic reroutes to avoid repeats.
     }
     setState(() {
       _isBuildingRoute = true;
