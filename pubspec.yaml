@@ -45,6 +45,7 @@ flutter:
     - assets/data/shymkent_camera_candidates.csv
     - assets/data/shymkent_cameras.json
     - assets/data/shymkent_search.json.gz
+    - assets/data/shymkent-valhalla.tar
     - assets/kz_voice/manifest.csv
     - assets/kz_voice/audio/
 
