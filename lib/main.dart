@@ -6451,8 +6451,8 @@ _navigationMatchedLocation = null;
   String _maneuverAnnouncementKey(RouteInstruction instruction) {
     final point = instruction.location;
     return '${instruction.maneuverType}|${instruction.maneuverModifier}|'
-        '${point.latitude.toStringAsFixed(5)}|'
-        '${point.longitude.toStringAsFixed(5)}';
+        '${point.latitude.toStringAsFixed(4)}|'
+        '${point.longitude.toStringAsFixed(4)}';
   }
 
   void _updateNavigationProgress(LatLng position) {
