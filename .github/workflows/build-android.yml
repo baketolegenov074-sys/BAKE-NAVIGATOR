@@ -482,6 +482,7 @@ jobs:
           shutil.copy2(bridge_source, package_dir / "ValhallaRoutingBridge.kt")
           shutil.copy2(Path("android-bridge/ScreenRecordingService.kt"), package_dir / "ScreenRecordingService.kt")
           shutil.copy2(Path("android-bridge/ScreenRecordingBridge.kt"), package_dir / "ScreenRecordingBridge.kt")
+          shutil.copy2(Path("android-bridge/KazakhVoiceBridge.kt"), package_dir / "KazakhVoiceBridge.kt")
 
           main_activity = package_dir / "MainActivity.kt"
           main_activity.write_text("""package kz.bake.bake_navigator
@@ -494,6 +495,7 @@ jobs:
           class MainActivity : FlutterActivity() {
               private var valhallaBridge: ValhallaRoutingBridge? = null
               private var screenRecordingBridge: ScreenRecordingBridge? = null
+              private var kazakhVoiceBridge: KazakhVoiceBridge? = null
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
@@ -506,7 +508,11 @@ jobs:
                       flutterEngine.dartExecutor.binaryMessenger,
                       applicationContext
                   )
-                  }
+                  kazakhVoiceBridge = KazakhVoiceBridge(
+                      this,
+                      flutterEngine.dartExecutor.binaryMessenger
+                  )
+              }
 
               @Deprecated("Deprecated in Java")
               override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -520,6 +526,8 @@ jobs:
                   valhallaBridge = null
                   screenRecordingBridge?.close()
                   screenRecordingBridge = null
+                  kazakhVoiceBridge?.close()
+                  kazakhVoiceBridge = null
                   super.cleanUpFlutterEngine(flutterEngine)
               }
           }

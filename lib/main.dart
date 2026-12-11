@@ -33,6 +33,7 @@ import 'services/road_report_sync_service.dart';
 import 'services/valhalla_archive_validator.dart';
 import 'services/map_startup_diagnostics.dart';
 import 'services/kazakhstan_map_downloader.dart';
+import 'services/kazakh_voice_service.dart';
 
 
 bool _isExpectedVectorTileCancellation(Object error, StackTrace? stackTrace) {
@@ -947,6 +948,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   LatLng? _lastRouteLineSyncPoint;
 
   final FlutterTts _tts = FlutterTts();
+  final KazakhVoiceService _kazakhVoice = KazakhVoiceService();
   Future<void> _speechQueue = Future<void>.value();
   int _speechGeneration = 0;
   final RoadAlertService _roadAlertService = RoadAlertService();
@@ -1426,10 +1428,14 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       _selectedVoiceName = prefs.getString('voice_name');
       _selectedVoiceLocale = prefs.getString('voice_locale');
       await _tts.awaitSpeakCompletion(true);
-      await _tts.setLanguage(_navigationLanguage);
-      await _tts.setSpeechRate(0.5);
-      await _tts.setPitch(1.0);
+      if (_navigationLanguage != 'kk-KZ') {
+        await _tts.setLanguage(_navigationLanguage);
+        await _tts.setSpeechRate(0.5);
+        await _tts.setPitch(1.0);
+      }
       await _tts.setVolume(volume);
+      await _kazakhVoice.setVolume(volume);
+      await _kazakhVoice.setRate(rate);
       // Keep the system default Android voice; no downloadable voice model.
     } catch (_) {
       // Voice support depends on the speech engine installed on the phone.
@@ -1459,6 +1465,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       locale.toLowerCase().replaceAll('_', '-').split('-').first;
 
   Future<bool> _prepareSpeechVoice() async {
+    if (_navigationLanguage == 'kk-KZ') return true;
     await _tts.setLanguage('ru-RU');
     await _tts.setSpeechRate(0.5);
     await _tts.setPitch(1.0);
@@ -1466,9 +1473,9 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   }
 
   Future<void> _applySelectedVoice() async {
-    // Navigation voice is intentionally fixed to Android's default Russian voice.
     _selectedVoiceName = null;
     _selectedVoiceLocale = null;
+    if (_navigationLanguage == 'kk-KZ') return;
     await _tts.setLanguage('ru-RU');
     await _tts.setSpeechRate(0.5);
     await _tts.setPitch(1.0);
@@ -1478,10 +1485,18 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     _speechGeneration++;
     _speechQueue = Future<void>.value();
     unawaited(_tts.stop());
+    unawaited(_kazakhVoice.stop());
   }
 
   Future<void> _speakText(String text) {
     if (_voiceMode == 0 || text.trim().isEmpty) return Future<void>.value();
+    if (_navigationLanguage == 'kk-KZ') {
+      unawaited(AppDiagnosticsScreen.recordTripEvent(
+        'Қазақша WAV дауыстық нұсқауы',
+        text,
+      ));
+      return _kazakhVoice.speakMessage(text);
+    }
 
     final generation = _speechGeneration;
     final completion = Completer<void>();
@@ -2220,6 +2235,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     _searchController.dispose();
     _searchFocusNode.dispose();
     _tts.stop();
+    unawaited(_kazakhVoice.stop());
     _roadAlertService.dispose();
     super.dispose();
   }
@@ -2609,7 +2625,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
           onOpenGpsDiagnostics: _openGpsDiagnostics,
           onVoiceChanged: (enabled) {
             setState(() => _voiceMode = enabled ? 3 : 0);
-            if (!enabled) unawaited(_tts.stop());
+            if (!enabled) {
+              unawaited(_tts.stop());
+              unawaited(_kazakhVoice.stop());
+            }
           },
         ),
       ),
@@ -2733,53 +2752,67 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
                         await prefs.setString('navigation_language', value);
                         await prefs.remove('voice_name');
                         await prefs.remove('voice_locale');
-                        await _tts.setLanguage(value);
-                        await _refreshAvailableVoices();
-                        await _prepareSpeechVoice();
+                        if (value == 'kk-KZ') {
+                          await _kazakhVoice.stop();
+                        } else {
+                          await _tts.setLanguage(value);
+                          await _refreshAvailableVoices();
+                          await _prepareSpeechVoice();
+                        }
                         refresh(() {});
                       },
                     )).toList(),
                   ),
                   const SizedBox(height: 14),
-                  Text(AppLocale.tr('Голос телефона'), style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  if (voices.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
+                  if (language == 'kk-KZ')
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
                       child: Text(
-                        AppLocale.tr('Список голосов Android пуст.'),
-                        style: const TextStyle(color: Color(0xFF9A5B00)),
+                        'Встроенный казахский голос BAKE (WAV). Системный TTS телефона не используется.',
+                        style: TextStyle(color: Color(0xFF24734A)),
                       ),
                     )
-                  else
-                    DropdownButtonFormField<String>(
-                      value: selectedExists ? selectedKey : '',
-                      isExpanded: true,
-                      items: <DropdownMenuItem<String>>[
-                        DropdownMenuItem(value: '', child: Text(AppLocale.tr('Системный голос по умолчанию'))),
-                        ...voices.map((v) {
-                          final key = '${v['name']}|${v['locale']}';
-                          return DropdownMenuItem(value: key, child: Text('${v['name']} · ${v['locale']}', overflow: TextOverflow.ellipsis));
-                        }),
-                      ],
-                      onChanged: (value) async {
-                        selectedKey = value ?? '';
-                        if (selectedKey.isEmpty) {
-                          _selectedVoiceName = null;
-                          _selectedVoiceLocale = null;
-                          await prefs.remove('voice_name');
-                          await prefs.remove('voice_locale');
-                          await _tts.setLanguage(language);
-                        } else {
-                          final voice = voices.firstWhere((v) => '${v['name']}|${v['locale']}' == selectedKey);
-                          _selectedVoiceName = voice['name'];
-                          _selectedVoiceLocale = voice['locale'];
-                          await prefs.setString('voice_name', _selectedVoiceName!);
-                          await prefs.setString('voice_locale', _selectedVoiceLocale!);
-                        }
-                        refresh(() {});
-                      },
-                    ),
+                  else ...[
+                    Text(AppLocale.tr('Голос телефона'), style: TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    if (voices.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          AppLocale.tr('Список голосов Android пуст.'),
+                          style: const TextStyle(color: Color(0xFF9A5B00)),
+                        ),
+                      )
+                    else
+                      DropdownButtonFormField<String>(
+                        value: selectedExists ? selectedKey : '',
+                        isExpanded: true,
+                        items: <DropdownMenuItem<String>>[
+                          DropdownMenuItem(value: '', child: Text(AppLocale.tr('Системный голос по умолчанию'))),
+                          ...voices.map((v) {
+                            final key = '${v['name']}|${v['locale']}';
+                            return DropdownMenuItem(value: key, child: Text('${v['name']} · ${v['locale']}', overflow: TextOverflow.ellipsis));
+                          }),
+                        ],
+                        onChanged: (value) async {
+                          selectedKey = value ?? '';
+                          if (selectedKey.isEmpty) {
+                            _selectedVoiceName = null;
+                            _selectedVoiceLocale = null;
+                            await prefs.remove('voice_name');
+                            await prefs.remove('voice_locale');
+                            await _tts.setLanguage(language);
+                          } else {
+                            final voice = voices.firstWhere((v) => '${v['name']}|${v['locale']}' == selectedKey);
+                            _selectedVoiceName = voice['name'];
+                            _selectedVoiceLocale = voice['locale'];
+                            await prefs.setString('voice_name', _selectedVoiceName!);
+                            await prefs.setString('voice_locale', _selectedVoiceLocale!);
+                          }
+                          refresh(() {});
+                        },
+                      ),
+                  ],
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
@@ -2807,7 +2840,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
                         _voiceMode = index;
                         refresh(() {});
                         await prefs.setInt('voice_mode', index);
-                        if (index == 0) await _tts.stop();
+                        if (index == 0) {
+                          await _tts.stop();
+                          await _kazakhVoice.stop();
+                        }
                       },
                     )),
                   ),
@@ -2823,12 +2859,16 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
                   Text('${AppLocale.tr('Громкость')} · ${(volume * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w700)),
                   Slider(value: volume, min: 0, max: 1, divisions: 10, onChanged: (value) async {
                     volume = value; refresh(() {});
-                    await prefs.setDouble('voice_volume', value); await _tts.setVolume(value);
+                    await prefs.setDouble('voice_volume', value);
+                    await _tts.setVolume(value);
+                    await _kazakhVoice.setVolume(value);
                   }),
                   Text('${AppLocale.tr('Скорость речи')} · ${rate.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w700)),
                   Slider(value: rate, min: 0.25, max: 0.75, divisions: 10, onChanged: (value) async {
                     rate = value; refresh(() {});
-                    await prefs.setDouble('voice_rate', value); await _tts.setSpeechRate(value);
+                    await prefs.setDouble('voice_rate', value);
+                    await _tts.setSpeechRate(value);
+                    await _kazakhVoice.setRate(value);
                   }),
                   const SizedBox(height: 12),
                   Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.pop(sheetContext), child: Text(AppLocale.tr('Готово')))),
@@ -5173,6 +5213,9 @@ _navigationMatchedLocation = null;
       return;
     }
     if (!mounted) return;
+    if (_navigationLanguage == 'kk-KZ' && _voiceMode >= 1) {
+      unawaited(_kazakhVoice.playClip(2));
+    }
     final livePoint = _currentLocation;
     if (livePoint != null) {
       final initialHeading = _gpsHeadingDegrees != null && _currentSpeedKmh >= 5.4
@@ -5214,6 +5257,7 @@ _navigationMatchedLocation = null;
       _searchController.clear();
     });
     await _tts.stop();
+    await _kazakhVoice.stop();
     await _removeSavedRoutePoint(_savedRouteDestinationKey);
     // Clear the rendered map route and destination annotation immediately.
   }
@@ -5253,6 +5297,7 @@ _navigationMatchedLocation = null;
       _confirmedCameraStages.clear();
     });
     await _tts.stop();
+    await _kazakhVoice.stop();
     await _removeSavedRoutePoint(_savedRouteDestinationKey);
     _lastCameraHeadingDegrees = null;
     _rotateMapCamera(0);
@@ -5288,7 +5333,20 @@ _navigationMatchedLocation = null;
     // Avoid a late exact-distance prompt competing with the staged announcement.
     if (meters <= 500) return;
     if (_voiceMode >= 2) {
-      await _speakText(_localized('${instruction.text} через ${distanceText}.', '${instruction.text} ${distanceText} кейін.', '${instruction.text} in ${distanceText}.'));
+      if (_navigationLanguage == 'kk-KZ') {
+        final exitNumber = RegExp(r'(?:екінші|втор(?:ой|ую)|\b2\b)', caseSensitive: false)
+                .hasMatch(instruction.text)
+            ? 2
+            : 0;
+        await _kazakhVoice.speakNavigationStep(
+          type: instruction.maneuverType,
+          modifier: instruction.maneuverModifier,
+          exit: exitNumber,
+          distanceMeters: meters.round(),
+        );
+      } else {
+        await _speakText(_localized('${instruction.text} через ${distanceText}.', '${instruction.text} ${distanceText} кейін.', '${instruction.text} in ${distanceText}.'));
+      }
     }
   }
 
@@ -6453,7 +6511,20 @@ _navigationMatchedLocation = null;
                 : stage == 2
                     ? _localized('Через 150 метров: ${target.text}', '150 метрден кейін: ${target.text}', 'In 150 meters: ${target.text}')
                     : target.text;
-        unawaited(_speakText(announcement));
+        if (_navigationLanguage == 'kk-KZ') {
+          if (isArrivalInstruction) {
+            unawaited(_kazakhVoice.playClip(48));
+          } else {
+            unawaited(_kazakhVoice.speakNavigationStep(
+              type: target.maneuverType,
+              modifier: target.maneuverModifier,
+              exit: 0,
+              distanceMeters: stage == 3 ? 0 : meters.round(),
+            ));
+          }
+        } else {
+          unawaited(_speakText(announcement));
+        }
       }
     }
 
@@ -10947,6 +11018,7 @@ _navigationMatchedLocation = null;
                             await prefs.setInt('voice_mode', _voiceMode);
                             if (!enabled) {
                               await _tts.stop();
+                              await _kazakhVoice.stop();
                             } else if (_navigationActive) {
                               unawaited(_speakCurrentInstruction());
                             }
