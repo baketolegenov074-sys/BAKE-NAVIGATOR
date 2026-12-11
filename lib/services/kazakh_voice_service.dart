@@ -76,6 +76,16 @@ class KazakhVoiceService {
       if (value.contains('100 метр')) return playClip(66);
       return playClip(65);
     }
+    // Keep all warning categories on the bundled Kazakh WAV path. Never
+    // pass an unmapped Kazakh warning to Android TTS (which may speak English).
+    if (value.contains('бағдаршам')) return playClip(59);
+    if (value.contains('күрт бұрылыс')) return playClip(57);
+    if (value.contains('қауіпсіз арақашықтық')) return playClip(54);
+    if (value.contains('қауіпсіз жылдамдық')) return playClip(53);
+    if (value.contains('жылдамдықты төмендет')) return playClip(51);
+    if (value.contains('жол тарылып')) return playClip(76);
+    if (value.contains('жол тайғақ')) return playClip(78);
+    if (value.contains('су басқан')) return playClip(79);
     if (value.contains('жаяу жүргіншілер өткелі')) return playClip(58);
     if (value.contains('мектеп')) {
       return playClips(value.contains('азайтыңыз')
