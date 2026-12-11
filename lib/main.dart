@@ -1175,6 +1175,9 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     // Офлайн-индекс загружается при первом поисковом запросе: его разбор
     // не должен конкурировать с холодной загрузкой и отрисовкой карты.
     unawaited(_runStartupDiagnosticTask('Настройка голосового движка', _configureVoice));
+    // Download and initialize the Shymkent road graph in the background so
+    // offline routing is ready before the first trip, without blocking map startup.
+    unawaited(_runStartupDiagnosticTask('Подготовка офлайн-маршрутизатора Valhalla', _ensureValhallaReady));
 
     _roadReportRetryTimer = Timer.periodic(
       const Duration(seconds: 45),
