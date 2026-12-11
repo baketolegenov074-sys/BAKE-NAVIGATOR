@@ -1629,6 +1629,15 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       try {
         if (generation != _speechGeneration) return;
         if (await _playKazakhRecordedPhrase(text)) return;
+        if (_useRecordedKazakhVoice &&
+            _normalizeNavigationLanguage(_navigationLanguage) == 'kk-KZ') {
+          // Never let Android silently replace a missing Kazakh recording with English TTS.
+          unawaited(AppDiagnosticsScreen.recordTripEvent(
+            'Казахская WAV-фраза не найдена',
+            'Системный TTS пропущен, чтобы не включался голос другого языка. Текст: $text',
+          ));
+          return;
+        }
         await _tts.awaitSpeakCompletion(true);
         if (generation != _speechGeneration) return;
         await _tts.setLanguage(_navigationLanguage);
