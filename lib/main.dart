@@ -1424,7 +1424,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       final volume = prefs.getDouble('voice_volume') ?? 1.0;
       final rate = prefs.getDouble('voice_rate') ?? 0.48;
       _voiceMode = prefs.getInt('voice_mode') ?? 3;
-      _navigationLanguage = _normalizeNavigationLanguage(prefs.getString('navigation_language') ?? 'ru-RU');
+      _navigationLanguage = _normalizeNavigationLanguage(prefs.getString('navigation_language') ?? 'kk-KZ');
       _selectedVoiceName = prefs.getString('voice_name');
       _selectedVoiceLocale = prefs.getString('voice_locale');
       await _tts.awaitSpeakCompletion(true);
@@ -6486,6 +6486,7 @@ _navigationMatchedLocation = null;
     final isArrivalInstruction = _instructionIndex + 1 >= _instructions.length;
     // Arrival is not an ordinary maneuver: announce one approach cue only
     // within 150 m, then announce arrival when the destination is reached.
+    // Stage 1 and 2 voice clips are fixed at 500 m and 150 m respectively.
     final stage = isArrivalInstruction
         ? (meters <= 150 ? 1 : 0)
         : (meters <= 35
@@ -6519,7 +6520,9 @@ _navigationMatchedLocation = null;
               type: target.maneuverType,
               modifier: target.maneuverModifier,
               exit: 0,
-              distanceMeters: stage == 3 ? 0 : meters.round(),
+              // Use the exact recorded announcement distances. Passing the live GPS
+              // distance here caused inconsistent values and could skip the 150 m cue.
+              distanceMeters: stage == 1 ? 500 : stage == 2 ? 150 : 0,
             ));
           }
         } else {
