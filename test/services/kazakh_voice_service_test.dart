@@ -5,31 +5,31 @@ void main() {
   group('Kazakh navigation distance clips', () {
     final voice = KazakhVoiceService();
 
-    test('announces exactly 150 metres before a right turn', () {
+    test('announces exactly 100 metres before a right turn', () {
       expect(
         voice.navigationStepClipIds(
           type: 'turn',
           modifier: 'right',
           exit: 0,
-          distanceMeters: 150,
+          distanceMeters: 100,
         ),
-        <int>[135, 130, 149],
+        <int>[135, 149],
       );
     });
 
-    test('announces exactly 150 metres before a left turn', () {
+    test('announces exactly 100 metres before a left turn', () {
       expect(
         voice.navigationStepClipIds(
           type: 'turn',
           modifier: 'left',
           exit: 0,
-          distanceMeters: 150,
+          distanceMeters: 100,
         ),
-        <int>[135, 130, 150],
+        <int>[135, 150],
       );
     });
 
-    test('keeps 300 metres distinct from 150 metres', () {
+    test('uses the recorded 300-metre right-turn phrase', () {
       expect(
         voice.navigationStepClipIds(
           type: 'turn',
@@ -41,15 +41,15 @@ void main() {
       );
     });
 
-    test('builds the 500-metre prompt from Kazakh number clips', () {
+    test('uses the recorded 300-metre left-turn phrase', () {
       expect(
         voice.navigationStepClipIds(
           type: 'turn',
-          modifier: 'right',
+          modifier: 'left',
           exit: 0,
-          distanceMeters: 500,
+          distanceMeters: 300,
         ),
-        <int>[139, 149],
+        <int>[26],
       );
     });
   });
