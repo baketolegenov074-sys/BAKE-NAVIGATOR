@@ -30,6 +30,8 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
  private lateinit var mapView:MapView
  private lateinit var searchInput:EditText
+ private lateinit var searchPanel:LinearLayout
+ private lateinit var showSearchButton:Button
  private lateinit var suggestions:ListView
  private lateinit var routeCard:LinearLayout
  private lateinit var routeInfo:TextView
@@ -82,13 +84,15 @@ class MainActivity : AppCompatActivity() {
   MapEngineManager.initializeSdk(this)
   setContentView(R.layout.activity_main)
   mapView=findViewById(R.id.mapView);searchInput=findViewById(R.id.searchInput);suggestions=findViewById(R.id.suggestions)
+  searchPanel=findViewById(R.id.searchPanel);showSearchButton=findViewById(R.id.btnShowSearch)
   routeCard=findViewById(R.id.routeCard);routeInfo=findViewById(R.id.routeInfo);goButton=findViewById(R.id.btnGo);debugText=findViewById(R.id.tvDebug)
   speedText=findViewById(R.id.tvSpeed);routeOptionsView=findViewById(R.id.routeOptions);voiceLanguageButton=findViewById(R.id.btnVoiceLanguage)
   mapView.onCreate(savedInstanceState)
   mapEngine=MapEngineManager(this,lifecycleScope);locationManager=IndependentGpsEngine(this);routeSimulation=RouteSimulationManager(lifecycleScope);voice=NavigationVoiceHelper(this)
   voiceLanguage=getSharedPreferences("bake_navigator_voice",MODE_PRIVATE).getString("language","kk")?: "kk"
   if(!voice.setLanguage(voiceLanguage)){voiceLanguage="kk";voice.setLanguage("kk")}
-  voiceLanguageButton.text=voiceLanguage.uppercase(Locale.ROOT)
+  voiceLanguageButton.text=if(voiceLanguage=="kk")"ҚАЗ" else "РУС"
+  searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE
   mapEngine.loadLogo(findViewById(R.id.maptoolkitLogo))
   findViewById<View>(R.id.maptoolkitLogo).setOnClickListener{openCredit("https://maptoolkit.com/copyright")}
   findViewById<View>(R.id.maptoolkitCredit).setOnClickListener{openCredit("https://maptoolkit.com/copyright")}
@@ -99,6 +103,7 @@ class MainActivity : AppCompatActivity() {
  private fun openCredit(url:String){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)))}
 
  private fun setupSearch(){
+  showSearchButton.setOnClickListener{searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE;searchInput.requestFocus()}
   searchInput.setOnEditorActionListener{_,_,_->hideKeyboard();true}
   searchInput.addTextChangedListener(object:android.text.TextWatcher{
    override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int)=Unit
@@ -136,9 +141,24 @@ class MainActivity : AppCompatActivity() {
   goButton.setOnClickListener{if(!loadingRoute&&routePoints.isNotEmpty()){if(navigating){voice.speakEvent(86,"Навигация остановлена");stopNavigation()}else{voice.speakEvent(2,"Навигация началась");startNavigation()}}}
   findViewById<Button>(R.id.btnReset).setOnClickListener{resetRoute()}
   voiceLanguageButton.setOnClickListener{
-   val next=if(voiceLanguage=="ru")"kk" else "ru"
-   if(voice.setLanguage(next)){voiceLanguage=next;getSharedPreferences("bake_navigator_voice",MODE_PRIVATE).edit().putString("language",next).apply();voiceLanguageButton.text=next.uppercase(Locale.ROOT);if(next=="kk")voice.speakClip(6) else voice.speak("Голосовой режим: русский");setStatus(if(next=="kk")"Голос: казахский" else "Голос: русский")}
-   else Toast.makeText(this,if(next=="kk")"Казахский голос недоступен в системном TTS" else "Русский голос недоступен",Toast.LENGTH_LONG).show()
+   val next=if(voiceLanguage=="kk")"ru" else "kk"
+   if(next=="kk"){
+    // Kazakh navigation uses bundled WAV assets and never depends on Android system TTS.
+    voice.setLanguage("kk")
+    voiceLanguage="kk"
+    getSharedPreferences("bake_navigator_voice",MODE_PRIVATE).edit().putString("language","kk").apply()
+    voiceLanguageButton.text="ҚАЗ"
+    voice.speakClip(6)
+    setStatus("Голос: казахский")
+   }else if(voice.setLanguage("ru")){
+    voiceLanguage="ru"
+    getSharedPreferences("bake_navigator_voice",MODE_PRIVATE).edit().putString("language","ru").apply()
+    voiceLanguageButton.text="РУС"
+    voice.speak("Голосовой режим: русский")
+    setStatus("Голос: русский")
+   }else{
+    Toast.makeText(this,"Русский голос недоступен. Выбран казахский голос из WAV-файлов.",Toast.LENGTH_LONG).show()
+   }
   }
   findViewById<Button>(R.id.btnSimulate).setOnClickListener{
    if(routePoints.isEmpty()){Toast.makeText(this,"Сначала выберите адрес или удерживайте карту",Toast.LENGTH_LONG).show()}
@@ -148,6 +168,7 @@ class MainActivity : AppCompatActivity() {
 
  private fun requestRoute(end:LatLng){
   if(loadingRoute)return
+  suggestions.visibility=View.GONE;hideKeyboard();searchInput.clearFocus()
   destination=end;mapEngine.setDestination(end)
   if(currentLocation==null){pendingDestination=end;setStatus("Ждём GPS для построения маршрута…");return}
   pendingDestination=null;loadingRoute=true;setStatus("Ищем варианты маршрута…")
@@ -157,7 +178,9 @@ class MainActivity : AppCompatActivity() {
     val found=withContext(Dispatchers.IO){routes.buildRoutes(routeStart,end)}
     if(found.isEmpty())error("Маршрут не найден")
     alternatives=found;selectedRouteIndex=0;applyRoute(0,false)
-    voice.speakEvent(38,"Маршрут построен");mapEngine.cameraTo(end,14.5);setStatus(if(found.size>1)"Доступно маршрутов: ${found.size}" else "Маршрут построен")
+    voice.speakEvent(38,"Маршрут построен");mapEngine.cameraTo(end,14.5)
+    searchPanel.visibility=View.GONE;showSearchButton.visibility=View.VISIBLE
+    setStatus(if(found.size>1)"Доступно маршрутов: ${found.size}" else "Маршрут построен")
    }catch(e:Exception){setStatus("Ошибка маршрута: ${e.message?:"нет ответа"}");Toast.makeText(this@MainActivity,lastStatus,Toast.LENGTH_LONG).show()}
    finally{loadingRoute=false}
   }
@@ -257,6 +280,7 @@ class MainActivity : AppCompatActivity() {
   navigating=false;routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;destination=null
   routePoints=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();offRouteFixes=0
   routeCard.visibility=View.GONE
+  searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE
   goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));mapEngine.setRoute(emptyList());mapEngine.setDestination(null);mapEngine.cameraTo(current);setStatus("Маршрут и финиш удалены")
  }
  private fun startSimulation(){
