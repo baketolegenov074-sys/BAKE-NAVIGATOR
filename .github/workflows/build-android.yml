@@ -227,15 +227,22 @@ jobs:
               plugin_text = plugin_text[:repositories_match.start(1)] + updated_repositories + plugin_text[repositories_match.end(1):]
               settings_content = settings_content[:plugin_block.start(1)] + plugin_text + settings_content[plugin_block.end(1):]
 
-          settings_content, agp_count = re.subn(
-              r'((?:id\(["\']com\.android\.application["\']\)|["\']com\.android\.application["\'])\s+version\s+["\'])8\.7\.3(["\'])',
-              r'\g<1>8.9.1\g<2>',
+          agp_match = re.search(
+              r'(?:id\(["\']com\.android\.application["\']\)|["\']com\.android\.application["\'])\s+version\s+["\']([0-9.]+)["\']',
               settings_content,
           )
-          if agp_count != 1:
-              raise SystemExit(
-                  f"Expected one generated Android application plugin version 8.7.3, found {agp_count}"
+          if not agp_match:
+              raise SystemExit("Generated Android application plugin version was not found")
+          agp_version = tuple(int(part) for part in agp_match.group(1).split("."))
+          if agp_version < (8, 9, 1):
+              settings_content, agp_count = re.subn(
+                  r'((?:id\(["\']com\.android\.application["\']\)|["\']com\.android\.application["\'])\s+version\s+["\'])[^"\']+(["\'])',
+                  r'\g<1>8.9.1\g<2>',
+                  settings_content,
+                  count=1,
               )
+              if agp_count != 1:
+                  raise SystemExit("Could not upgrade generated Android application plugin")
 
           # Valhalla's Kotlin artifacts are compiled with Kotlin metadata 2.3.0.
           # The Flutter 3.47.0 template uses Kotlin 2.1.0, which cannot read them.
