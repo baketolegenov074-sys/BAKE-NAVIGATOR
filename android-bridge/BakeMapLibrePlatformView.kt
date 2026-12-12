@@ -39,6 +39,7 @@ class BakeMapLibrePlatformViewFactory(
     fun onPause() = views.toList().forEach { it.onPause() }
     fun onStop() = views.toList().forEach { it.onStop() }
     fun onLowMemory() = views.toList().forEach { it.onLowMemory() }
+    fun onSaveInstanceState(outState: Bundle) = views.toList().forEach { it.onSaveInstanceState(outState) }
 
     fun disposeAll() {
         views.toList().forEach { it.dispose() }
@@ -75,6 +76,7 @@ private class BakeMapLibrePlatformView(
     fun onPause() { if (!disposed) mapView.onPause() }
     fun onStop() { if (!disposed) mapView.onStop() }
     fun onLowMemory() { if (!disposed) mapView.onLowMemory() }
+    fun onSaveInstanceState(outState: Bundle) { if (!disposed) mapView.onSaveInstanceState(outState) }
 
     override fun getView(): View = mapView
 
