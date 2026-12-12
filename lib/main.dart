@@ -6728,7 +6728,11 @@ _navigationMatchedLocation = null;
       _navigationFixSegmentIndex,
     ) - 1).clamp(0, _routePoints.length - 2).toInt();
     var best = double.infinity;
-    for (var i = firstSegment; i < _routePoints.length - 1; i++) {
+    final lastSegment = math.min(
+      _routePoints.length - 2,
+      firstSegment + 80,
+    ).toInt();
+    for (var i = firstSegment; i <= lastSegment; i++) {
       final a = _routePoints[i];
       final b = _routePoints[i + 1];
       final ax = a.longitude * lonScale;
