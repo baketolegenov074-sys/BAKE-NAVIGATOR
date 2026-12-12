@@ -1060,6 +1060,9 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   bool _speedLimitLookupInProgress = false;  double? _routeDistanceMeters;
   double? _routeDurationSeconds;
   final ValueNotifier<double?> _remainingRouteDistanceMeters = ValueNotifier<double?>(null);
+  // GPS-only HUD updates must not rebuild the full FlutterMap/vector tile tree.
+  final ValueNotifier<int> _gpsUiRevision = ValueNotifier<int>(0);
+  final ValueNotifier<int> _routeLineRevision = ValueNotifier<int>(0);
   StreamSubscription<Position>? _positionSubscription;
   bool? _positionSubscriptionBackgroundNavigation;
   Future<void> _gpsStreamQueue = Future<void>.value();
@@ -2192,6 +2195,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   @override
   void dispose() {
     _remainingRouteDistanceMeters.dispose();
+    _gpsUiRevision.dispose();
+    _routeLineRevision.dispose();
     unawaited(_setKeepScreenOn(false));
     WidgetsBinding.instance.removeObserver(this);
     _roadReportRetryTimer?.cancel();
@@ -3452,19 +3457,19 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
           rawPoint: point,
           displayPoint: displayPoint,
         );
-        setState(() {
-          _currentLocation = point;
-          _gpsAvailable = true;
-          _currentSpeedKmh = math.max(0, position.speed * 3.6).toDouble();
-          // Ignore unstable compass headings while stopped or moving very slowly.
-          if (position.speed >= 1.2 &&
-              position.heading.isFinite &&
-              position.heading >= 0 &&
-              position.heading <= 360) {
-            _gpsHeadingDegrees = position.heading;
-            _gpsHeadingTimestamp = position.timestamp;
-          }
-        });
+        // Update live state without rebuilding the whole map on every GPS fix.
+        _currentLocation = point;
+        _gpsAvailable = true;
+        _currentSpeedKmh = math.max(0, position.speed * 3.6).toDouble();
+        // Ignore unstable compass headings while stopped or moving very slowly.
+        if (position.speed >= 1.2 &&
+            position.heading.isFinite &&
+            position.heading >= 0 &&
+            position.heading <= 360) {
+          _gpsHeadingDegrees = position.heading;
+          _gpsHeadingTimestamp = position.timestamp;
+        }
+        _gpsUiRevision.value++;
         final lastRouteLineSyncPoint = _lastRouteLineSyncPoint;
         final routeDisplayPoint = _navigationActive ? navigationPoint : point;
         final shouldRefreshRouteLine = _navigationActive &&
@@ -3475,6 +3480,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
                   routeDisplayPoint.latitude,
                   routeDisplayPoint.longitude,
                 ) >= 20);
+        if (shouldRefreshRouteLine) {
+          _lastRouteLineSyncPoint = routeDisplayPoint;
+          _routeLineRevision.value++;
+        }
         final annotationNow = DateTime.now();
         final shouldRefreshAnnotations = shouldRefreshRouteLine ||
             _lastMapAnnotationUpdateAt == null ||
@@ -6280,6 +6289,10 @@ _navigationMatchedLocation = null;
               predicted.latitude, predicted.longitude,
             ) >= 20;
         final now = DateTime.now();
+        if (refreshRoute) {
+          _lastRouteLineSyncPoint = predicted;
+          _routeLineRevision.value++;
+        }
         if (refreshRoute || _lastMapAnnotationUpdateAt == null ||
             now.difference(_lastMapAnnotationUpdateAt!) >=
                 const Duration(milliseconds: 750)) {
@@ -10122,7 +10135,6 @@ _navigationMatchedLocation = null;
 
   @override
   Widget build(BuildContext context) {
-    final visibleRoutePoints = _simplifyRouteForDisplay(_remainingRoutePoints());
     // Alternative previews use the same conservative corner rounding as the
     // selected primary route; raw geometry remains the source for navigation.
     final simplifiedAlternativeRoutePoints = _cachedAlternativeHitTestPoints();
@@ -10410,13 +10422,19 @@ _navigationMatchedLocation = null;
                           ),
                     ],
                   ),
-                if (visibleRoutePoints.isNotEmpty)
-                  PolylineLayer(
-                    simplificationTolerance: 0.0,
-                    polylines: [
-                      Polyline(points: visibleRoutePoints, strokeWidth: 10, color: const Color(0xFF0878F9)),
-                    ],
-                  ),
+                ValueListenableBuilder<int>(
+                  valueListenable: _routeLineRevision,
+                  builder: (context, revision, child) {
+                    final points = _simplifyRouteForDisplay(_remainingRoutePoints());
+                    if (points.isEmpty) return const SizedBox.shrink();
+                    return PolylineLayer(
+                      simplificationTolerance: 0.0,
+                      polylines: [
+                        Polyline(points: points, strokeWidth: 10, color: const Color(0xFF0878F9)),
+                      ],
+                    );
+                  },
+                ),
                 // Rebuild only the marker layer on animation ticks; vector tiles
                 // and the rest of the navigation screen stay untouched.
                 AnimatedBuilder(
@@ -10610,7 +10628,9 @@ _navigationMatchedLocation = null;
               ),
             ),
           ),
-          Positioned(
+          ValueListenableBuilder<int>(
+            valueListenable: _gpsUiRevision,
+            builder: (context, revision, child) => Positioned(
             top: 0,
             right: 14,
             child: SafeArea(
@@ -10758,8 +10778,12 @@ _navigationMatchedLocation = null;
               ),
             ),
 
-          if (_navigationActive && _activeConfirmedCameraId != null)
-            Positioned(
+          if (_navigationActive)
+            ValueListenableBuilder<int>(
+              valueListenable: _gpsUiRevision,
+              builder: (context, revision, child) {
+                if (_activeConfirmedCameraId == null) return const SizedBox.shrink();
+                return Positioned(
               top: 82,
               left: 68,
               right: 88,
@@ -10790,8 +10814,13 @@ _navigationMatchedLocation = null;
                 ),
               ),
             ),
+                );
+              },
+            ),
           if (_navigationActive)
-            Positioned(
+            ValueListenableBuilder<int>(
+              valueListenable: _gpsUiRevision,
+              builder: (context, revision, child) => Positioned(
               top: 0,
               left: 68,
               right: 88,
@@ -10866,6 +10895,7 @@ _navigationMatchedLocation = null;
                   ),
                 ),
               ),
+            ),
             ),
           if (_navigationActive)
             Positioned(
@@ -11022,10 +11052,13 @@ _navigationMatchedLocation = null;
                           child: SizedBox(
                             width: 54,
                             height: 54,
-                            child: Icon(
-                              Icons.gps_fixed,
-                              size: 27,
-                              color: _gpsAvailable ? const Color(0xFF1976D2) : const Color(0xFF9AA0A6),
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: _gpsUiRevision,
+                              builder: (context, revision, child) => Icon(
+                                Icons.gps_fixed,
+                                size: 27,
+                                color: _gpsAvailable ? const Color(0xFF1976D2) : const Color(0xFF9AA0A6),
+                              ),
                             ),
                           ),
                         ),
