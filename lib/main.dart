@@ -1148,12 +1148,14 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       }
     }());
     WidgetsBinding.instance.addObserver(this);
-    // Open the bundled/local Shymkent MBTiles independently of GPS and network.
-    unawaited(_loadSavedOfflineMap());
     unawaited(_startCompassUpdates());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       MapStartupDiagnostics.instance.markFirstFrame();
+      // Let the dark first frame paint before opening the large MBTiles database.
+      unawaited(Future<void>.delayed(const Duration(milliseconds: 900), () {
+        if (mounted) unawaited(_runStartupDiagnosticTask('Загрузка встроенной офлайн-карты', _loadSavedOfflineMap));
+      }));
       // Start loading the online vector style immediately after the first frame.
       // Load Liberty in the background even while the bundled offline map
       // is already visible; a successful style load enables online mode.
@@ -3480,9 +3482,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         final navigationPoint = _navigationActive
             ? _matchNavigationPosition(position, point)
             : point;
-        final routeCursorPoint = _navigationActive
-            ? _projectVehicleToActiveRoute(point)
-            : null;
+        // Marker and guidance must share the same road-matched GPS coordinate.
+        final routeCursorPoint = _navigationActive ? navigationPoint : null;
         if (_navigationActive && routeCursorPoint != null) {
           // Route projection is synchronous, so animate only the snapped point.
           _animateVehicleCursorTo(
@@ -6459,7 +6460,8 @@ _navigationMatchedLocation = null;
     if (!fix.accuracy.isFinite || fix.accuracy <= 0 || fix.accuracy > 25) {
       return _navigationMatchedLocation ?? rawPoint;
     }
-    if (DateTime.now().difference(fix.timestamp).inSeconds > 8) {
+    final fixAge = DateTime.now().difference(fix.timestamp);
+    if (fixAge.isNegative || fixAge > const Duration(seconds: 5)) {
       return _navigationMatchedLocation ?? rawPoint;
     }
 
@@ -6524,6 +6526,7 @@ _navigationMatchedLocation = null;
       a.latitude + (b.latitude - a.latitude) * bestT,
       a.longitude + (b.longitude - a.longitude) * bestT,
     );
+    _navigationCursorSnapBearing = Geolocator.bearingBetween(a.latitude, a.longitude, b.latitude, b.longitude);
     _navigationFixMatchedLocation = matched;
     _navigationFixTimestamp = fix.timestamp;
     _navigationFixSpeedMetersPerSecond =

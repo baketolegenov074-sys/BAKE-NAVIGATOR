@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -162,8 +163,7 @@ class RoadReportSyncService {
         queue.removeRange(0, queue.length - 100);
       }
       await prefs.setStringList(_diagnosticQueueKey, queue);
-
-      // Diagnostic events are never uploaded automatically. Any future upload must be explicit.
+      if (_initialized) unawaited(flushPendingDiagnosticEvents());
     } catch (error) {
       debugPrint('BAKE diagnostic event could not be queued: ${error.runtimeType}');
     }
