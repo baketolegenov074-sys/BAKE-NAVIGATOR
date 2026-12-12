@@ -237,7 +237,9 @@ jobs:
           if not agp_match:
               raise SystemExit("Generated Android application plugin version was not found")
           agp_version = tuple(int(part) for part in agp_match.group(1).split("."))
-          if agp_version < (8, 9, 1):
+          # Flutter 3.47 may generate AGP 9.x, which requires Gradle 9.3.1.
+          # Pin AGP 8.9.1 so it remains compatible with the selected Gradle 8.11.1.
+          if agp_version != (8, 9, 1):
               settings_content, agp_count = re.subn(
                   r'((?:id\(["\']com\.android\.application["\']\)|["\']com\.android\.application["\'])\s+version\s+["\'])[^"\']+(["\'])',
                   r'\g<1>8.9.1\g<2>',
@@ -245,7 +247,7 @@ jobs:
                   count=1,
               )
               if agp_count != 1:
-                  raise SystemExit("Could not upgrade generated Android application plugin")
+                  raise SystemExit("Could not pin generated Android application plugin to 8.9.1")
 
           # Valhalla's Kotlin artifacts are compiled with Kotlin metadata 2.3.0.
           # The Flutter 3.47.0 template uses Kotlin 2.1.0, which cannot read them.
