@@ -1857,7 +1857,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       _roadMatchedDisplayBearing = matchedBearing;
       _roadMatchedDisplayAt = DateTime.now();
       if (mounted) {
-        setState(() {});
+        // The cursor's AnimationController already repaints its MarkerLayer;
+        // rebuilding the whole FlutterMap here caused periodic tile churn.
         if (_appInForeground && _mapFollowEnabled && !_headingUpGestureActive) {
           final heading = fix.speed >= 1.2 &&
                   fix.heading.isFinite &&
