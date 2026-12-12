@@ -10698,6 +10698,7 @@ _navigationMatchedLocation = null;
               ),
             ),
           ),
+          ),
           if (_navigationActive)
             Positioned(
               top: 0,
