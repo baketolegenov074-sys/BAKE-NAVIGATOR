@@ -10814,7 +10814,6 @@ _navigationMatchedLocation = null;
                   ),
                 ),
               ),
-            ),
                 );
               },
             ),
