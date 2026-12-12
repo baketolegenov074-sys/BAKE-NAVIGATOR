@@ -128,7 +128,7 @@ class ValhallaRoutingBridge(
                             .put(JSONObject().put("lat", endLat).put("lon", endLon).put("type", "break"))
                         val costingOptions = JSONObject()
                         if (costing == "auto") {
-                            costingOptions.put("auto", JSONObject().put("shortest", true))
+                            costingOptions.put("auto", JSONObject())
                         } else {
                             costingOptions.put("pedestrian", JSONObject())
                         }
