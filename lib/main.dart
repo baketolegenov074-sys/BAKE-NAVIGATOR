@@ -1142,8 +1142,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       if (!mounted) return;
       MapStartupDiagnostics.instance.markFirstFrame();
       // Start loading the online vector style immediately after the first frame.
-      // Load Liberty in the background even while the bundled offline map
-      // is already visible; a successful style load enables online mode.
+      // Load Liberty after the first frame; MBTiles stays closed until requested.
       unawaited(_runStartupDiagnosticTask(
         'Стиль карты',
         _loadFlutterMapOnlineStyle,
@@ -1170,8 +1169,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     // Офлайн-индекс загружается при первом поисковом запросе: его разбор
     // не должен конкурировать с холодной загрузкой и отрисовкой карты.
     unawaited(_runStartupDiagnosticTask('Настройка голосового движка', _configureVoice));
-    // Download and initialize the Shymkent road graph in the background so
-    // offline routing is ready before the first trip, without blocking map startup.
 
     _roadReportRetryTimer = Timer.periodic(const Duration(seconds: 45), (_) {
       unawaited(_retryPendingRoadReports());
@@ -7069,19 +7066,6 @@ _navigationMatchedLocation = null;
     }
   }
 
-  Future<void> _addRouteStop(LatLng point) async {
-    if (_routeStops.length >= 5) {
-      setState(() => _message = AppLocale.tr('Можно добавить не более пяти промежуточных остановок.'));
-      return;
-    }
-    setState(() {
-      _routeStops.add(point);
-      _message = AppLocale.tr('Промежуточная остановка добавлена. Перестройте маршрут.');
-    });
-  }
-
-
-
   Future<void> _openSearchPanel() async {
     final prefs = await SharedPreferences.getInstance();
     final savedNominatimTestMode = prefs.getBool('nominatim_test_mode') ?? false;
@@ -8620,7 +8604,6 @@ _navigationMatchedLocation = null;
       }
       final street = first(const ['road', 'pedestrian', 'residential', 'footway', 'path']);
       final house = first(const ['house_number']);
-      final city = first(const ['city', 'town', 'village', 'municipality']);
       final district = first(const ['suburb', 'city_district', 'district', 'neighbourhood']);
       final namedetails = decoded['namedetails'];
       final namedName = namedetails is Map
@@ -8638,30 +8621,6 @@ _navigationMatchedLocation = null;
       debugPrint('BAKE Nominatim reverse failed: $error');
       return '';
     }
-  }
-
-  Future<void> _showPointDetails(LatLng point) async {
-    try {
-      final address = await _lookupPhotonReverseAddress(point);
-      await _rememberMapAddress(address, point);
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(AppLocale.tr('Что здесь')),
-          content: Text('$address\n\n${AppLocale.tr('Координаты: ')}${point.latitude.toStringAsFixed(6)}, ${point.longitude.toStringAsFixed(6)}'),
-          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(AppLocale.tr('Закрыть')))],
-        ),
-      );
-    } catch (error) {
-      if (mounted) setState(() => _message = error.toString().replaceFirst('Exception: ', ''));
-    }
-  }
-
-  Future<void> _sharePoint(LatLng point) async {
-    final url = 'https://www.openstreetmap.org/?mlat=${point.latitude}&mlon=${point.longitude}#map=17/${point.latitude}/${point.longitude}';
-    await Clipboard.setData(ClipboardData(text: url));
-    if (mounted) setState(() => _message = AppLocale.pick('Ссылка на точку скопирована.', 'Нүкте сілтемесі көшірілді.', 'Point link copied.'));
   }
 
   Future<void> _reportMapItem(LatLng point, String title) async {
