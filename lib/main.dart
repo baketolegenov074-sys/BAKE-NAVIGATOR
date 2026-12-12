@@ -2498,10 +2498,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         if (!_manualOfflineMapSelection) {
           _offlineMapSelected = false;
         }
+        // Show Liberty immediately after the style/providers are ready;
+        // never wait for a first tile or offline-provider initialization.
+        _onlineLayerVisible = true;
       });
-      // Let FlutterMap attach the style and create its first render pass first.
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      if (mounted) setState(() => _onlineLayerVisible = true);
     } catch (error) {
       MapStartupDiagnostics.instance.recordError('Загрузка стиля Liberty', error);
       debugPrint('BAKE FlutterMap Liberty style failed to load: $error');
@@ -7026,10 +7026,10 @@ _navigationMatchedLocation = null;
         throw Exception(AppLocale.pick('Сервис вернул слишком длинный маршрут. Проверьте выбранные точки.', 'Қызмет тым ұзын маршрут қайтарды. Таңдалған нүктелерді тексеріңіз.', 'The service returned a route that is too long. Check the selected points.'));
       }
 
-      // Prefer the shortest distance by default. Keep the returned alternatives
-      // available so the driver can still select the fastest option.
+      // Prefer the fastest route by travel time. Keep all returned alternatives
+      // available so the user can still select a shorter-distance option.
       validRoutes.sort((a, b) =>
-          (a['distance'] as num).compareTo(b['distance'] as num));
+          (a['duration'] as num).compareTo(b['duration'] as num));
       if (validRoutes.length > 3) {
         validRoutes.removeRange(3, validRoutes.length);
       }
@@ -10184,7 +10184,7 @@ _navigationMatchedLocation = null;
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      backgroundColor: const Color(0xFFF5F7FA),
+      backgroundColor: const Color(0xFF071326),
       body: Stack(
         children: [
           Listener(
@@ -10239,7 +10239,7 @@ _navigationMatchedLocation = null;
                       ? (InteractiveFlag.all & ~InteractiveFlag.rotate)
                       : InteractiveFlag.all,
                 ),
-                backgroundColor: const Color(0xFFF5F7FA),
+                backgroundColor: const Color(0xFF071326),
                 onMapReady: _onOfflineMapReady,
                 // Render the local Shymkent map immediately; GPS recenters later.
                 initialCenter: _currentLocation ?? const LatLng(42.3417, 69.5901),
@@ -10294,9 +10294,9 @@ _navigationMatchedLocation = null;
                       // maximumZoom makes the renderer reuse z17 tiles above it.
                       maximumZoom: 17,
                       layerMode: VectorTileLayerMode.raster,
-                      memoryTileCacheMaxSize: 64 * 1024 * 1024,
-                      memoryTileDataCacheMaxSize: 256,
-                      textCacheMaxSize: 2048,
+                      memoryTileCacheMaxSize: 32 * 1024 * 1024,
+                      memoryTileDataCacheMaxSize: 128,
+                      textCacheMaxSize: 1024,
                       concurrency: 2,
                   ),
                 if (_flutterMapOnlineStyle != null && !_isOfflineMapActive)
@@ -10313,11 +10313,11 @@ _navigationMatchedLocation = null;
                       // Keep Liberty active through the full map zoom range.
                       // Vector providers overzoom their last available tile.
                       maximumZoom: 20,
-                      concurrency: 2,
+                      concurrency: 1,
                       layerMode: VectorTileLayerMode.raster,
-                      memoryTileCacheMaxSize: 64 * 1024 * 1024,
-                      memoryTileDataCacheMaxSize: 256,
-                      textCacheMaxSize: 2048,
+                      memoryTileCacheMaxSize: 32 * 1024 * 1024,
+                      memoryTileDataCacheMaxSize: 128,
+                      textCacheMaxSize: 1024,
                       cacheFolder: () async {
                         final supportDirectory =
                             await getApplicationSupportDirectory();
