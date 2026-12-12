@@ -319,13 +319,14 @@ jobs:
                   app_content,
                   count=1,
               )
-              if jvm_target_count != 1:
+              if jvm_target_count > 1:
                   raise SystemExit(
-                      f"Expected one generated Kotlin jvmTarget setting, found {jvm_target_count}"
+                      f"Expected at most one generated Kotlin jvmTarget setting, found {jvm_target_count}"
                   )
-              if re.search(r"(?m)^kotlin\s*\{", app_content):
-                  raise SystemExit("Unexpected existing top-level kotlin block")
-              app_content = app_content.rstrip() + """
+              if jvm_target_count == 1:
+                  if re.search(r"(?m)^kotlin\\s*\\{", app_content):
+                      raise SystemExit("Unexpected existing top-level kotlin block")
+                  app_content = app_content.rstrip() + """
           
           kotlin {
               compilerOptions {
@@ -333,6 +334,8 @@ jobs:
               }
           }
           """
+              else:
+                  print("Generated Gradle template has no legacy Kotlin jvmTarget; keeping template defaults")
           app_content, min_sdk_count = re.subn(
               r"minSdk\s*=\s*flutter\.minSdkVersion",
               "minSdk = 24",
