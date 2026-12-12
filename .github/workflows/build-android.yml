@@ -153,7 +153,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.32.8'
+          flutter-version: '3.47.0'
           channel: stable
           cache: true
 
@@ -238,7 +238,7 @@ jobs:
               )
 
           # Valhalla's Kotlin artifacts are compiled with Kotlin metadata 2.3.0.
-          # The Flutter 3.32.8 template uses Kotlin 2.1.0, which cannot read them.
+          # The Flutter 3.47.0 template uses Kotlin 2.1.0, which cannot read them.
           settings_content, kotlin_count = re.subn(
               r'((?:id\(["\']org\.jetbrains\.kotlin\.android["\']\)|["\']org\.jetbrains\.kotlin\.android["\'])\s+version\s+["\'])[^"\']+(["\'])',
               r'\g<1>2.3.0\g<2>',

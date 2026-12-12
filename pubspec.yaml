@@ -5,13 +5,16 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: '>=3.6.0 <4.0.0'
+  sdk: '>=3.13.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
 
   cupertino_icons: 1.0.8
+  maplibre: ^0.4.1
+
+  # Temporary compatibility dependency while map layers are migrated.
   flutter_map: 7.0.2
   mbtiles: ^0.4.2
   sqlite3_flutter_libs: ^0.5.24
