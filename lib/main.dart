@@ -1188,15 +1188,16 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     // offline routing is ready before the first trip, without blocking map startup.
     unawaited(_runStartupDiagnosticTask('Подготовка офлайн-маршрутизатора Valhalla', _ensureValhallaReady));
 
-    _roadReportRetryTimer = Timer.periodic(
-      const Duration(seconds: 45),
-      (_) => unawaited(_retryPendingRoadReports()),
-    );
+    _roadReportRetryTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      unawaited(_retryPendingRoadReports());
+      unawaited(RoadReportSyncService.flushPendingDiagnosticEvents());
+    });
 
     // Cloud initialization and local preference migration must never delay runApp.
     unawaited(() async {
       try {
         await RoadReportSyncService.initialize();
+        unawaited(RoadReportSyncService.flushPendingDiagnosticEvents());
         if (!mounted) return;
         RoadReportSyncService.subscribeToChanges(() {
           if (mounted) unawaited(_loadConfirmedRoadReports());
