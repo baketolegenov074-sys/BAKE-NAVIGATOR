@@ -6595,17 +6595,25 @@ _navigationMatchedLocation = null;
       return _routePoints;
     }
 
-    // Project the current matched GPS position onto the nearest route segment.
-    // Do not derive the visible tail from progress meters: stale progress can
-    // place its first point far ahead and draw a diagonal across nearby blocks.
+    // GPS updates rebuild the map. Search only near accepted route progress:
+    // scanning every route segment here made every rebuild O(route length)
+    // and could select a crossing or parallel road far ahead.
     const latScale = 110540.0;
     final lonScale = 111320.0 * math.cos(p.latitude * math.pi / 180);
     final px = p.longitude * lonScale;
     final py = p.latitude * latScale;
+    final progressAnchor = math.max(
+      _routeProgressSegmentIndex,
+      _navigationFixSegmentIndex,
+    );
+    final first = (progressAnchor - 1)
+        .clamp(0, _routePoints.length - 2)
+        .toInt();
+    final last = math.min(_routePoints.length - 2, first + 80).toInt();
     var bestD2 = double.infinity;
-    var bestI = 0;
+    var bestI = first;
     var bestT = 0.0;
-    for (var i = 0; i < _routePoints.length - 1; i++) {
+    for (var i = first; i <= last; i++) {
       final a = _routePoints[i];
       final b = _routePoints[i + 1];
       final ax = a.longitude * lonScale;
@@ -6613,7 +6621,7 @@ _navigationMatchedLocation = null;
       final dx = (b.longitude - a.longitude) * lonScale;
       final dy = (b.latitude - a.latitude) * latScale;
       final len2 = dx * dx + dy * dy;
-      final t = len2 == 0
+      final t = len2 < 0.01
           ? 0.0
           : (((px - ax) * dx + (py - ay) * dy) / len2)
               .clamp(0.0, 1.0)
@@ -6628,7 +6636,18 @@ _navigationMatchedLocation = null;
       }
     }
 
-    _routeProgressSegmentIndex = bestI;
+    // If the live point is temporarily off-route, retain the last accepted
+    // Valhalla/GPS route match instead of drawing a diagonal from raw GPS.
+    if (bestD2 > 80.0 * 80.0) {
+      bestI = _navigationFixSegmentIndex
+          .clamp(0, _routePoints.length - 2)
+          .toInt();
+      bestT = _navigationFixSegmentT.clamp(0.0, 1.0).toDouble();
+    }
+    _routeProgressSegmentIndex = math.max(
+      _routeProgressSegmentIndex,
+      bestI,
+    ).toInt();
     final a = _routePoints[bestI];
     final b = _routePoints[bestI + 1];
     final projected = LatLng(
