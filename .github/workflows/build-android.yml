@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - fix/address-gps-route-reset
+      - experiment/maplibre-renderer
 
 permissions:
   contents: write
