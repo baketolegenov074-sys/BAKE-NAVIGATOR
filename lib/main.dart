@@ -1560,8 +1560,10 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   LatLng? get _vehicleDisplayLocation {
     if (_navigationActive) {
       return _navigationCursorSnapLocation ??
-          _currentLocation ??
-          _lastReliableGpsDisplayLocation;
+          _navigationMatchedLocation ??
+          _navigationFixMatchedLocation ??
+          _lastReliableGpsDisplayLocation ??
+          _currentLocation;
     }
     final matchedAt = _roadMatchedDisplayAt;
     if (_roadMatchedDisplayLocation != null &&
