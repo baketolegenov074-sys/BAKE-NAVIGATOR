@@ -6342,7 +6342,7 @@ _navigationMatchedLocation = null;
       final headingDifference = hasCourse
           ? _bearingDifference(fix.heading, segmentBearing)
           : 0.0;
-      if (hasCourse && headingDifference > 105) continue;
+      if (hasCourse && headingDifference > 135) continue;
       if (i == _navigationFixSegmentIndex && t + 0.02 < _navigationFixSegmentT) continue;
       final score = distance + headingDifference * 0.22;
       if (score < bestScore) {
@@ -6353,9 +6353,9 @@ _navigationMatchedLocation = null;
       }
     }
 
-    // Urban GPS multipath can drift 50–80 m between tall buildings.
-    // Allow a wider candidate radius, but still never display the raw fix.
-    final snapLimit = math.min(90.0, math.max(75.0, fix.accuracy * 2.2));
+    // Urban GPS multipath can drift 50–100 m between tall buildings.
+    // Give the route matcher enough room to find the carriageway.
+    final snapLimit = math.min(120.0, math.max(85.0, fix.accuracy * 2.8));
     if (bestIndex < 0 || bestDistance > snapLimit) {
       // Keep the last route-projected point until a trustworthy road match
       // arrives; never jump the cursor into the sky/off the carriageway.
