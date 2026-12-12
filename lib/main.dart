@@ -2194,7 +2194,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     _mapLibrePendingZoom = zoom;
     _mapLibrePendingRotation = rotation;
     if (_mapLibreCameraSyncTimer?.isActive == true) return;
-    _mapLibreCameraSyncTimer = Timer(const Duration(milliseconds: 40), () {
+    _mapLibreCameraSyncTimer = Timer(const Duration(milliseconds: 16), () {
       _mapLibreCameraSyncTimer = null;
       final channel = _mapLibreChannel;
       final point = _mapLibrePendingCenter;
