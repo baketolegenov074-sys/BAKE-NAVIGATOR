@@ -25,8 +25,7 @@ jobs:
           set -euo pipefail
           # GitHub's Ubuntu image may expose a Microsoft feed returning 403;
           # it is unrelated to osmium and must not block the OSM data build.
-          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \\
-            \( -iname '*microsoft*' -o -iname '*azure*' \) -delete
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \( -iname '*microsoft*' -o -iname '*azure*' \) -delete
           sudo apt-get update
           sudo apt-get install -y osmium-tool
           OUTPUT="kazakhstan-latest.osm.pbf"
