@@ -1569,9 +1569,11 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         DateTime.now().difference(matchedAt) <= const Duration(seconds: 4)) {
       return _roadMatchedDisplayLocation;
     }
-    return _currentLocation ??
+    // Never let a noisy raw fix override the last accepted GPS point.
+    // Raw GPS remains available separately for diagnostics and road alerts.
+    return _lastReliableGpsDisplayLocation ??
         _freeDriveDisplayLocation ??
-        _lastReliableGpsDisplayLocation;
+        _currentLocation;
   }
 
   double get _vehicleDisplayBearing {
@@ -6287,11 +6289,17 @@ _navigationMatchedLocation = null;
   LatLng _matchNavigationPosition(Position fix, LatLng rawPoint) {
     if (!_navigationActive || _routePoints.length < 2) return rawPoint;
     if (!fix.accuracy.isFinite || fix.accuracy <= 0 || fix.accuracy > 25) {
-      return _navigationMatchedLocation ?? rawPoint;
+      return _navigationMatchedLocation ??
+          _navigationFixMatchedLocation ??
+          _lastReliableGpsDisplayLocation ??
+          rawPoint;
     }
     final fixAge = DateTime.now().difference(fix.timestamp);
     if (fixAge.isNegative || fixAge > const Duration(seconds: 5)) {
-      return _navigationMatchedLocation ?? rawPoint;
+      return _navigationMatchedLocation ??
+          _navigationFixMatchedLocation ??
+          _lastReliableGpsDisplayLocation ??
+          rawPoint;
     }
 
     const latScale = 110540.0;
@@ -6344,7 +6352,11 @@ _navigationMatchedLocation = null;
 
     final snapLimit = math.max(55.0, fix.accuracy * 1.8);
     if (bestIndex < 0 || bestDistance > snapLimit) {
-      return _navigationMatchedLocation ?? rawPoint;
+      // Do not teleport the vehicle marker to an unsnapped GPS outlier.
+      return _navigationMatchedLocation ??
+          _navigationFixMatchedLocation ??
+          _lastReliableGpsDisplayLocation ??
+          rawPoint;
     }
     if (bestIndex > _routeProgressSegmentIndex) {
       _routeProgressSegmentIndex = bestIndex;
