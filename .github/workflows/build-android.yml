@@ -238,7 +238,7 @@ jobs:
               raise SystemExit("Generated Android application plugin version was not found")
           agp_version = tuple(int(part) for part in agp_match.group(1).split("."))
           # Flutter 3.47 may generate AGP 9.x, which requires Gradle 9.3.1.
-          # Pin AGP 8.9.1 so it remains compatible with the selected Gradle 8.11.1.
+          # Pin AGP 8.9.1 and use Gradle 8.14.3, meeting Flutter 3.47.0's minimum 8.14.0.
           if agp_version != (8, 9, 1):
               settings_content, agp_count = re.subn(
                   r'((?:id\(["\']com\.android\.application["\']\)|["\']com\.android\.application["\'])\s+version\s+["\'])[^"\']+(["\'])',
@@ -294,7 +294,7 @@ jobs:
           wrapper_content = wrapper.read_text()
           wrapper_content, wrapper_count = re.subn(
               r"distributionUrl=.*gradle-[0-9.]+-(?:all|bin)\.zip",
-              "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.11.1-all.zip",
+              "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.3-all.zip",
               wrapper_content,
           )
           if wrapper_count != 1:
@@ -303,7 +303,7 @@ jobs:
               )
           wrapper.write_text(wrapper_content)
           print("Android Gradle Plugin upgraded to 8.9.1")
-          print("Gradle wrapper upgraded to 8.11.1")
+          print("Gradle wrapper upgraded to 8.14.3")
 
           app_gradle = Path("android/app/build.gradle")
           if not app_gradle.exists():
