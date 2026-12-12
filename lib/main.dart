@@ -10298,7 +10298,6 @@ _navigationMatchedLocation = null;
                       memoryTileDataCacheMaxSize: 256,
                       textCacheMaxSize: 2048,
                       concurrency: 2,
-                    ),
                   ),
                 if (_flutterMapOnlineStyle != null && !_isOfflineMapActive)
                   AnimatedOpacity(
@@ -10331,6 +10330,7 @@ _navigationMatchedLocation = null;
                       fileCacheMaximumSizeInBytes: 256 * 1024 * 1024,
                       fileCacheTtl: const Duration(days: 30),
                       logCacheStats: true,
+                    ),
                   ),
                 if (!_isOfflineMapActive &&
                     _trafficLayerEnabled &&
