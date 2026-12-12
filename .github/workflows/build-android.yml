@@ -237,17 +237,17 @@ jobs:
           if not agp_match:
               raise SystemExit("Generated Android application plugin version was not found")
           agp_version = tuple(int(part) for part in agp_match.group(1).split("."))
-          # Flutter 3.47 may generate AGP 9.x, which requires Gradle 9.3.1.
-          # Pin AGP 8.9.1 and use Gradle 8.14.3, meeting Flutter 3.47.0's minimum 8.14.0.
-          if agp_version != (8, 9, 1):
+          # Flutter 3.47.0 requires AGP 8.11.1 or newer. Kotlin 2.3.0 supports AGP
+          # through 8.13.0; AGP 8.11.1 with Gradle 8.14.3 stays in both supported ranges.
+          if agp_version != (8, 11, 1):
               settings_content, agp_count = re.subn(
                   r'((?:id\(["\']com\.android\.application["\']\)|["\']com\.android\.application["\'])\s+version\s+["\'])[^"\']+(["\'])',
-                  r'\g<1>8.9.1\g<2>',
+                  r'\g<1>8.11.1\g<2>',
                   settings_content,
                   count=1,
               )
               if agp_count != 1:
-                  raise SystemExit("Could not pin generated Android application plugin to 8.9.1")
+                  raise SystemExit("Could not pin generated Android application plugin to 8.11.1")
 
           # Valhalla's Kotlin artifacts are compiled with Kotlin metadata 2.3.0.
           # The Flutter 3.47.0 template uses Kotlin 2.1.0, which cannot read them.
@@ -302,7 +302,7 @@ jobs:
                   f"Expected one Gradle wrapper distribution URL, found {wrapper_count}"
               )
           wrapper.write_text(wrapper_content)
-          print("Android Gradle Plugin upgraded to 8.9.1")
+          print("Android Gradle Plugin pinned to 8.11.1")
           print("Gradle wrapper upgraded to 8.14.3")
 
           app_gradle = Path("android/app/build.gradle")
