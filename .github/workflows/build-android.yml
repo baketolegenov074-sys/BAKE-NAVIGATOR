@@ -529,6 +529,31 @@ jobs:
                   }
               }
 
+              override fun onStart() {
+                  super.onStart()
+                  mapLibreFactory?.onStart()
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  mapLibreFactory?.onResume()
+              }
+
+              override fun onPause() {
+                  mapLibreFactory?.onPause()
+                  super.onPause()
+              }
+
+              override fun onStop() {
+                  mapLibreFactory?.onStop()
+                  super.onStop()
+              }
+
+              override fun onLowMemory() {
+                  super.onLowMemory()
+                  mapLibreFactory?.onLowMemory()
+              }
+
               override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
                   valhallaBridge?.close()
                   valhallaBridge = null

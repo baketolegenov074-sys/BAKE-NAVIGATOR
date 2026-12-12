@@ -1,5 +1,6 @@
 package kz.bake.bake_navigator
 
+import android.app.Activity
 import android.content.Context
 import android.os.Bundle
 import android.view.View
@@ -23,15 +24,21 @@ import java.util.WeakHashMap
  * validated before the visible map is switched.
  */
 class BakeMapLibrePlatformViewFactory(
-    private val context: Context,
+    private val activity: Activity,
 ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     private val views = Collections.newSetFromMap(
         WeakHashMap<BakeMapLibrePlatformView, Boolean>()
     )
 
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
-        return BakeMapLibrePlatformView(context).also { views.add(it) }
+        return BakeMapLibrePlatformView(activity).also { views.add(it) }
     }
+
+    fun onStart() = views.toList().forEach { it.onStart() }
+    fun onResume() = views.toList().forEach { it.onResume() }
+    fun onPause() = views.toList().forEach { it.onPause() }
+    fun onStop() = views.toList().forEach { it.onStop() }
+    fun onLowMemory() = views.toList().forEach { it.onLowMemory() }
 
     fun disposeAll() {
         views.toList().forEach { it.dispose() }
@@ -40,14 +47,14 @@ class BakeMapLibrePlatformViewFactory(
 }
 
 private class BakeMapLibrePlatformView(
-    context: Context,
+    private val activity: Activity,
 ) : PlatformView {
     private val mapView: MapView
     private var disposed = false
 
     init {
-        MapLibre.getInstance(context.applicationContext)
-        mapView = MapView(context)
+        MapLibre.getInstance(activity.applicationContext)
+        mapView = MapView(activity)
         mapView.onCreate(Bundle())
         mapView.getMapAsync { map ->
             if (disposed) return@getMapAsync
@@ -62,6 +69,12 @@ private class BakeMapLibrePlatformView(
             )
         }
     }
+
+    fun onStart() { if (!disposed) mapView.onStart() }
+    fun onResume() { if (!disposed) mapView.onResume() }
+    fun onPause() { if (!disposed) mapView.onPause() }
+    fun onStop() { if (!disposed) mapView.onStop() }
+    fun onLowMemory() { if (!disposed) mapView.onLowMemory() }
 
     override fun getView(): View = mapView
 
