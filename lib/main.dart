@@ -943,6 +943,9 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   Style? _flutterMapOnlineStyle;
   vtr.Theme? _flutterMapOnlineTheme;
   TileProviders? _flutterMapOnlineTileProviders;
+  MethodChannel? _mapLibreChannel;
+  Timer? _mapLibreCameraSyncTimer;
+  bool _mapLibreStyleReady = false;
   bool get _isFlutterMapDisplayed => true;
 
   LatLng? _lastRouteLineSyncPoint;
@@ -2144,9 +2147,49 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     }));
   }
 
+  void _onMapLibrePlatformViewCreated(int viewId) {
+    final channel = MethodChannel('bake.navigator/maplibre_$viewId');
+    _mapLibreChannel = channel;
+    channel.setMethodCallHandler((call) async {
+      if (call.method == 'styleReady') {
+        _mapLibreStyleReady = true;
+        if (mounted) {
+          setState(() {
+            _onlineLayerVisible = true;
+            _firstOnlineVectorTileLoaded = true;
+          });
+        }
+        _queueMapLibreCameraSync();
+      }
+    });
+  }
+
+  void _queueMapLibreCameraSync() {
+    if (!Platform.isAndroid || _isOfflineMapActive || !_offlineMapReady ||
+        !_mapLibreStyleReady || _mapLibreChannel == null) return;
+    _mapLibreCameraSyncTimer?.cancel();
+    _mapLibreCameraSyncTimer = Timer(const Duration(milliseconds: 40), () async {
+      final channel = _mapLibreChannel;
+      if (channel == null || !mounted || _isOfflineMapActive) return;
+      try {
+        final camera = _mapController.camera;
+        await channel.invokeMethod<void>('setCamera', <String, Object>{
+          'latitude': camera.center.latitude,
+          'longitude': camera.center.longitude,
+          'zoom': camera.zoom,
+          'bearing': camera.rotation,
+          'tilt': 0.0,
+        });
+      } catch (error) {
+        debugPrint('BAKE MapLibre camera sync deferred: $error');
+      }
+    });
+  }
+
   void _onOfflineMapReady() {
     if (!mounted || !_isFlutterMapDisplayed) return;
     _offlineMapReady = true;
+    _queueMapLibreCameraSync();
     MapStartupDiagnostics.instance.recordStage(
       'КОНФИГУРАЦИЯ КАРТЫ',
       'Режим: ${_isOfflineMapActive ? "офлайн" : "онлайн"}; векторный провайдер: ${_isOfflineMapActive ? _offlineVectorTileProvider != null : _flutterMapOnlineStyle != null}; Liberty style готов: ${_flutterMapOnlineStyle != null}.',
@@ -2208,6 +2251,9 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     unawaited(_compassSubscription?.cancel());
     _compassSubscription = null;
     _navigationPredictionTimer?.cancel();
+    _mapLibreCameraSyncTimer?.cancel();
+    _mapLibreChannel?.setMethodCallHandler(null);
+    _mapLibreChannel = null;
     _disposeOfflineMap();
     _offlineAddressSearch.dispose();
     _searchController.dispose();
@@ -10296,7 +10342,15 @@ _navigationMatchedLocation = null;
                 _pendingMapLongPressPoint = null;
                 _scheduleHeadingUpReturn();
               },
-              child: FlutterMap(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (Platform.isAndroid && !_isOfflineMapActive)
+                    AndroidView(
+                      viewType: 'bake.navigator/maplibre',
+                      onPlatformViewCreated: _onMapLibrePlatformViewCreated,
+                    ),
+                  FlutterMap(
               mapController: _mapController,
               options: MapOptions(
                 interactionOptions: InteractionOptions(
@@ -10304,7 +10358,9 @@ _navigationMatchedLocation = null;
                       ? (InteractiveFlag.all & ~InteractiveFlag.rotate)
                       : InteractiveFlag.all,
                 ),
-                backgroundColor: const Color(0xFF071326),
+                backgroundColor: Platform.isAndroid && !_isOfflineMapActive
+                    ? Colors.transparent
+                    : const Color(0xFF071326),
                 onMapReady: _onOfflineMapReady,
                 // Render the local Shymkent map immediately; GPS recenters later.
                 initialCenter: _currentLocation ?? const LatLng(42.3417, 69.5901),
@@ -10328,6 +10384,7 @@ _navigationMatchedLocation = null;
                 },
                 onLongPress: (_, point) => _captureMapLongPressPoint(point),
                 onPositionChanged: (camera, hasGesture) {
+                  _queueMapLibreCameraSync();
                   if (hasGesture) {
                     _cancelCameraFollowAnimation();
                     _mapFollowEnabled = false;
@@ -10364,7 +10421,8 @@ _navigationMatchedLocation = null;
                       textCacheMaxSize: 1024,
                       concurrency: 2,
                   ),
-                if (_flutterMapOnlineStyle != null && !_isOfflineMapActive)
+                if (_flutterMapOnlineStyle != null && !_isOfflineMapActive &&
+                    (!Platform.isAndroid || !_mapLibreStyleReady))
                   AnimatedOpacity(
                       opacity: _onlineLayerVisible ? 1 : 0,
                       duration: const Duration(milliseconds: 250),
@@ -10506,6 +10564,8 @@ _navigationMatchedLocation = null;
                 ),
               ],
             ),
+                ],
+              ),
             ),
           Positioned(
             left: 10,

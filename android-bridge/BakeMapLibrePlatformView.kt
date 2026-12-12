@@ -108,7 +108,7 @@ private class BakeMapLibrePlatformView(
                 val zoom = (args["zoom"] as? Number)?.toDouble() ?: readyMap.cameraPosition.zoom
                 val bearing = (args["bearing"] as? Number)?.toDouble() ?: readyMap.cameraPosition.bearing
                 val tilt = (args["tilt"] as? Number)?.toDouble() ?: readyMap.cameraPosition.tilt
-                readyMap.animateCamera(
+                readyMap.moveCamera(
                     CameraUpdateFactory.newCameraPosition(
                         CameraPosition.Builder()
                             .target(LatLng(latitude, longitude))
