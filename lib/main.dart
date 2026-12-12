@@ -922,6 +922,13 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   Future<bool>? _valhallaReadyFuture;
   String? _valhallaExtractPath;
   String _valhallaStatus = 'Дорожный граф проверяется автоматически';
+  static const String _mapLibreViewType = 'bake.navigator/maplibre';
+  MethodChannel? _mapLibreChannel;
+  bool _mapLibreReady = false;
+  Timer? _mapLibreCameraSyncTimer;
+  LatLng? _mapLibrePendingCenter;
+  double _mapLibrePendingZoom = 16;
+  double _mapLibrePendingRotation = 0;
 
 
   final MapController _mapController = MapController();
@@ -2140,6 +2147,64 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     }));
   }
 
+  void _onMapLibrePlatformViewCreated(int viewId) {
+    final channel = MethodChannel('bake.navigator/maplibre_$viewId');
+    _mapLibreChannel = channel;
+    channel.setMethodCallHandler((call) async {
+      if (call.method == 'styleReady' && mounted) {
+        setState(() => _mapLibreReady = true);
+        _syncMapLibreCameraNow();
+      }
+    });
+  }
+
+  void _syncMapLibreCameraNow() {
+    if (!mounted || _isOfflineMapActive || !_mapLibreReady) return;
+    final channel = _mapLibreChannel;
+    if (channel == null) return;
+    var center = _currentLocation ?? const LatLng(42.3417, 69.5901);
+    var zoom = 16.0;
+    var rotation = 0.0;
+    if (_offlineMapReady) {
+      final camera = _mapController.camera;
+      center = camera.center;
+      zoom = camera.zoom;
+      rotation = camera.rotation;
+    }
+    unawaited(channel.invokeMethod<void>('setCamera', <String, dynamic>{
+      'latitude': center.latitude,
+      'longitude': center.longitude,
+      'zoom': zoom,
+      'bearing': -rotation,
+      'tilt': 0.0,
+    }).catchError((Object error) {
+      debugPrint('BAKE MapLibre camera sync failed: $error');
+    }));
+  }
+
+  void _queueMapLibreCameraSync(LatLng center, double zoom, double rotation) {
+    if (!_mapLibreReady || _isOfflineMapActive) return;
+    _mapLibrePendingCenter = center;
+    _mapLibrePendingZoom = zoom;
+    _mapLibrePendingRotation = rotation;
+    if (_mapLibreCameraSyncTimer?.isActive == true) return;
+    _mapLibreCameraSyncTimer = Timer(const Duration(milliseconds: 40), () {
+      _mapLibreCameraSyncTimer = null;
+      final channel = _mapLibreChannel;
+      final point = _mapLibrePendingCenter;
+      if (!mounted || !_mapLibreReady || channel == null || point == null) return;
+      unawaited(channel.invokeMethod<void>('setCamera', <String, dynamic>{
+        'latitude': point.latitude,
+        'longitude': point.longitude,
+        'zoom': _mapLibrePendingZoom,
+        'bearing': -_mapLibrePendingRotation,
+        'tilt': 0.0,
+      }).catchError((Object error) {
+        debugPrint('BAKE MapLibre camera sync failed: $error');
+      }));
+    });
+  }
+
   void _onOfflineMapReady() {
     if (!mounted || !_isFlutterMapDisplayed) return;
     _offlineMapReady = true;
@@ -2197,6 +2262,9 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     _roadReportRetryTimer?.cancel();
     unawaited(_stopLiveLocationUpdates(reason: 'widget_disposed'));
     _headingUpResumeTimer?.cancel();
+    _mapLibreCameraSyncTimer?.cancel();
+    _mapLibreChannel?.setMethodCallHandler(null);
+    _mapLibreChannel = null;
     _cancelCameraFollowAnimation();
     _vehicleCursorController.dispose();
     unawaited(_compassSubscription?.cancel());
@@ -10187,6 +10255,13 @@ _navigationMatchedLocation = null;
       backgroundColor: const Color(0xFF071326),
       body: Stack(
         children: [
+          if (!_isOfflineMapActive)
+            Positioned.fill(
+              child: AndroidView(
+                viewType: _mapLibreViewType,
+                onPlatformViewCreated: _onMapLibrePlatformViewCreated,
+              ),
+            ),
           Listener(
               onPointerDown: (event) {
                 _mapPointerDownAt = DateTime.now();
@@ -10239,7 +10314,7 @@ _navigationMatchedLocation = null;
                       ? (InteractiveFlag.all & ~InteractiveFlag.rotate)
                       : InteractiveFlag.all,
                 ),
-                backgroundColor: const Color(0xFF071326),
+                backgroundColor: Colors.transparent,
                 onMapReady: _onOfflineMapReady,
                 // Render the local Shymkent map immediately; GPS recenters later.
                 initialCenter: _currentLocation ?? const LatLng(42.3417, 69.5901),
@@ -10276,10 +10351,10 @@ _navigationMatchedLocation = null;
                       'Масштаб: ${camera.zoom}.',
                     );
                   }
-                  // Camera gestures are handled internally by FlutterMap.
-                  // Rebuilding the entire navigation screen here repeatedly
-                  // interrupts vector tile render jobs and causes cancellations.
-                  // Marker positions follow the map camera without a parent rebuild.
+                  // Native MapLibre draws the online base map. FlutterMap keeps
+                  // camera gestures and BAKE overlays; sync at 25 FPS instead of
+                  // sending a platform message for every pointer event.
+                  _queueMapLibreCameraSync(camera.center, camera.zoom, camera.rotation);
                 },
               ),
               children: [
@@ -10299,7 +10374,7 @@ _navigationMatchedLocation = null;
                       textCacheMaxSize: 1024,
                       concurrency: 2,
                   ),
-                if (_flutterMapOnlineStyle != null && !_isOfflineMapActive)
+                if (_flutterMapOnlineStyle != null && !_isOfflineMapActive && !_mapLibreReady)
                   AnimatedOpacity(
                       opacity: _onlineLayerVisible ? 1 : 0,
                       duration: const Duration(milliseconds: 250),
