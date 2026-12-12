@@ -10283,12 +10283,8 @@ _navigationMatchedLocation = null;
                 },
               ),
               children: [
-                if (_offlineVectorTileProvider != null)
-                  Visibility(
-                    // Permanent bottom layer; Liberty overlays it in online mode.
-                    visible: true,
-                    maintainState: true,
-                    child: VectorTileLayer(
+                if (_isOfflineMapActive && _offlineVectorTileProvider != null)
+                  VectorTileLayer(
                       key: const ValueKey<String>('bake-offline-vector-layer'),
                       theme: _offlineVectorTheme,
                       tileProviders: TileProviders({
@@ -10298,22 +10294,15 @@ _navigationMatchedLocation = null;
                       // maximumZoom makes the renderer reuse z17 tiles above it.
                       maximumZoom: 17,
                       layerMode: VectorTileLayerMode.raster,
-                      memoryTileCacheMaxSize: 128 * 1024 * 1024,
-                      memoryTileDataCacheMaxSize: 512,
-                      textCacheMaxSize: 4096,
+                      memoryTileCacheMaxSize: 64 * 1024 * 1024,
+                      memoryTileDataCacheMaxSize: 256,
+                      textCacheMaxSize: 2048,
                       concurrency: 2,
                     ),
                   ),
-                if (_flutterMapOnlineStyle != null)
-                  Visibility(
-                    visible: !_isOfflineMapActive,
-                    maintainState: true,
-                    child: AnimatedOpacity(
-                      opacity: _onlineLayerVisible &&
-                          !_isOfflineMapActive &&
-                          _offlineVectorTileProvider != null
-                      ? 1
-                      : 0,
+                if (_flutterMapOnlineStyle != null && !_isOfflineMapActive)
+                  AnimatedOpacity(
+                      opacity: _onlineLayerVisible ? 1 : 0,
                       duration: const Duration(milliseconds: 250),
                       curve: Curves.easeInOut,
                       child: VectorTileLayer(
@@ -10327,9 +10316,9 @@ _navigationMatchedLocation = null;
                       maximumZoom: 20,
                       concurrency: 2,
                       layerMode: VectorTileLayerMode.raster,
-                      memoryTileCacheMaxSize: 128 * 1024 * 1024,
-                      memoryTileDataCacheMaxSize: 512,
-                      textCacheMaxSize: 4096,
+                      memoryTileCacheMaxSize: 64 * 1024 * 1024,
+                      memoryTileDataCacheMaxSize: 256,
+                      textCacheMaxSize: 2048,
                       cacheFolder: () async {
                         final supportDirectory =
                             await getApplicationSupportDirectory();
@@ -10342,8 +10331,6 @@ _navigationMatchedLocation = null;
                       fileCacheMaximumSizeInBytes: 256 * 1024 * 1024,
                       fileCacheTtl: const Duration(days: 30),
                       logCacheStats: true,
-                      ),
-                    ),
                   ),
                 if (!_isOfflineMapActive &&
                     _trafficLayerEnabled &&
