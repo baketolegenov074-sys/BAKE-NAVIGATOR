@@ -2148,6 +2148,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   }
 
   void _onMapLibrePlatformViewCreated(int viewId) {
+    _mapLibreStyleReady = false;
     final channel = MethodChannel('bake.navigator/maplibre_$viewId');
     _mapLibreChannel = channel;
     channel.setMethodCallHandler((call) async {
