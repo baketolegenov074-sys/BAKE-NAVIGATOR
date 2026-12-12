@@ -7050,7 +7050,13 @@ _navigationMatchedLocation = null;
     setState(() {
       _selectedRouteIndex = index;
       _routeProgressSegmentIndex = 0;
-_navigationMatchedLocation = null;
+      // A selected alternative is a different road geometry. Never keep the
+      // previous route's snapped cursor or progress anchor on the new route.
+      _navigationMatchedLocation = null;
+      _navigationCursorSnapLocation = null;
+      _navigationCursorSnapBearing = null;
+      _navigationFixMatchedLocation = null;
+      _navigationFixTimestamp = null;
       _routePoints = points;
       _routeReady = points.length >= 2;
       _instructions = instructions;
