@@ -516,7 +516,7 @@ jobs:
                       this,
                       flutterEngine.dartExecutor.binaryMessenger
                   )
-                  mapLibreFactory = BakeMapLibrePlatformViewFactory(this)
+                  mapLibreFactory = BakeMapLibrePlatformViewFactory(this, flutterEngine.dartExecutor.binaryMessenger)
                   flutterEngine.platformViewsController.registry.registerViewFactory(
                       "bake.navigator/maplibre", mapLibreFactory!!
                   )
