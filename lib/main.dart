@@ -6070,9 +6070,19 @@ _navigationMatchedLocation = null;
     if (travelBearing == null || !travelBearing.isFinite) return;
 
     final candidates = <({RoadAlert alert, double distance})>[];
+    final longitudeMetersPerDegree =
+        111320.0 * math.cos(position.latitude * math.pi / 180);
     for (final alert in _roadAlerts) {
       // Only confirmed speed-enforcement coordinates may trigger speech.
       if (alert.kind != RoadAlertKind.speedCamera || alert.isApproximate) continue;
+      // Cheap coordinate bounds reject distant cameras before the more
+      // expensive geodesic distance and bearing calculations.
+      if ((alert.location.latitude - position.latitude).abs() * 110540.0 > 1250 ||
+          (alert.location.longitude - position.longitude).abs() *
+                  longitudeMetersPerDegree >
+              1250) {
+        continue;
+      }
       final distance = Geolocator.distanceBetween(
         position.latitude,
         position.longitude,
@@ -6165,7 +6175,17 @@ _navigationMatchedLocation = null;
     if (heading == null || !heading.isFinite) return;
 
     final candidates = <({RoadFeature feature, double distance})>[];
+    final longitudeMetersPerDegree =
+        111320.0 * math.cos(position.latitude * math.pi / 180);
     for (final feature in _roadFeatures) {
+      // School/crossing alerts are local; skip distant records before
+      // calculating geodesic distance and bearing.
+      if ((feature.location.latitude - position.latitude).abs() * 110540.0 > 500 ||
+          (feature.location.longitude - position.longitude).abs() *
+                  longitudeMetersPerDegree >
+              500) {
+        continue;
+      }
       final distance = Geolocator.distanceBetween(
         position.latitude, position.longitude,
         feature.location.latitude, feature.location.longitude,
