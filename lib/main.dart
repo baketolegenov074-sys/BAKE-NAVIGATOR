@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:io';
 import 'dart:ui' as ui;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -14,7 +13,6 @@ import 'package:mbtiles/mbtiles.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'package:vector_map_tiles_mbtiles/vector_map_tiles_mbtiles.dart';
 import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
-import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
@@ -32,7 +30,6 @@ import 'screens/app_diagnostics_screen.dart';
 import 'services/road_report_sync_service.dart';
 import 'services/valhalla_archive_validator.dart';
 import 'services/map_startup_diagnostics.dart';
-import 'services/kazakhstan_map_downloader.dart';
 import 'services/kazakh_voice_service.dart';
 
 
@@ -920,8 +917,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       MethodChannel('bake.navigator/valhalla');
   bool _valhallaReady = false;
   Future<bool>? _valhallaReadyFuture;
-  String? _valhallaExtractPath;
-  String _valhallaStatus = 'Дорожный граф проверяется автоматически';
 
 
   final MapController _mapController = MapController();
@@ -935,7 +930,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   double? _vehicleCursorBearingEnd;
   // flutter_map controllers are unusable until MapOptions.onMapReady fires.
   bool _offlineMapReady = false;
-  bool _flutterMapExperimentEnabled = true;
   bool _flutterMapExperimentLoading = false;
   bool _firstOnlineVectorTileLoaded = false;
   bool _onlineLayerVisible = false;
@@ -1006,9 +1000,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   LatLng? _currentLocation;
   // Smoothed marker/camera position for free-drive mode; raw GPS remains in _currentLocation.
   LatLng? _freeDriveDisplayLocation;
-  DateTime? _freeDriveFixTimestamp;
-  LatLng? _freeDriveJumpCandidate;
-  int _freeDriveJumpCandidateCount = 0;
   final List<({LatLng point, DateTime timestamp})> _gpsRoadMatchTrace =
       <({LatLng point, DateTime timestamp})>[];
   DateTime? _lastValhallaRoadMatchAt;
@@ -1035,7 +1026,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   final List<LatLng> _routeStops = <LatLng>[];
   List<Map<String, dynamic>> _routeAlternatives = <Map<String, dynamic>>[];
   int _selectedRouteIndex = 0;
-  bool _navigationAlternativesCleared = false;
   List<LatLng> _routePoints = [];
   int _routeProgressSegmentIndex = 0;
   LatLng? _navigationMatchedLocation;
@@ -1101,7 +1091,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   int? _gpsAcquisitionMs;
   int? _styleLoadMs;
   int _cameraTotalCount = 0;
-  bool _valhallaStartupScheduled = false;
   bool _gpsStartupFailed = false;
   bool _speedingVoiceActive = false;
   bool _trafficLayerEnabled = false;
@@ -1152,10 +1141,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       MapStartupDiagnostics.instance.markFirstFrame();
-      // Let the dark first frame paint before opening the large MBTiles database.
-      unawaited(Future<void>.delayed(const Duration(milliseconds: 900), () {
-        if (mounted) unawaited(_runStartupDiagnosticTask('Загрузка встроенной офлайн-карты', _loadSavedOfflineMap));
-      }));
       // Start loading the online vector style immediately after the first frame.
       // Load Liberty in the background even while the bundled offline map
       // is already visible; a successful style load enables online mode.
@@ -1181,12 +1166,12 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     unawaited(_runStartupDiagnosticTask('Восстановление точек маршрута', _loadSavedRoutePoints));
     unawaited(_runStartupDiagnosticTask('Настройки дорожных слоёв', _loadTrafficLayerPreference));
     unawaited(_runStartupDiagnosticTask('Настройки поиска', _loadNominatimTestMode));
+    unawaited(_runStartupDiagnosticTask('Настройки GPS-диагностики', _loadGpsDiagnosticsSetting));
     // Офлайн-индекс загружается при первом поисковом запросе: его разбор
     // не должен конкурировать с холодной загрузкой и отрисовкой карты.
     unawaited(_runStartupDiagnosticTask('Настройка голосового движка', _configureVoice));
     // Download and initialize the Shymkent road graph in the background so
     // offline routing is ready before the first trip, without blocking map startup.
-    unawaited(_runStartupDiagnosticTask('Подготовка офлайн-маршрутизатора Valhalla', _ensureValhallaReady));
 
     _roadReportRetryTimer = Timer.periodic(const Duration(seconds: 45), (_) {
       unawaited(_retryPendingRoadReports());
@@ -1474,9 +1459,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     }
   }
 
-  String _voiceLanguageCode(String locale) =>
-      locale.toLowerCase().replaceAll('_', '-').split('-').first;
-
   Future<bool> _prepareSpeechVoice() async {
     if (_navigationLanguage == 'kk-KZ') return true;
     await _tts.setLanguage('ru-RU');
@@ -1699,9 +1681,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     // Do not trail behind the car with a low-pass filter. The single visible
     // marker is moved to Valhalla's matched road point when a reliable match arrives.
     _freeDriveDisplayLocation = rawPoint;
-    _freeDriveFixTimestamp = fix.timestamp;
-    _freeDriveJumpCandidate = null;
-    _freeDriveJumpCandidateCount = 0;
     return rawPoint;
   }
 
@@ -2141,15 +2120,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     _moveMapCamera(_mapCameraCenter, (_mapCameraZoom + delta).clamp(3.0, 20.0).toDouble());
   }
 
-  void _scheduleValhallaStartupAfterMapPaint() {
-    if (_valhallaStartupScheduled) return;
-    _valhallaStartupScheduled = true;
-    unawaited(Future<void>.delayed(const Duration(seconds: 3), () async {
-      if (!mounted) return;
-      await _runStartupDiagnosticTask('Инициализация офлайн-маршрутизатора Valhalla', _ensureValhallaReady);
-    }));
-  }
-
   void _onMapLibrePlatformViewCreated(int viewId) {
     _mapLibreStyleReady = false;
     final channel = MethodChannel('bake.navigator/maplibre_$viewId');
@@ -2210,7 +2180,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         unawaited(AppDiagnosticsScreen.recordStartupMapReady(_mapOpenMs!));
         MapStartupDiagnostics.instance.markMapReady(_mapOpenMs!);
         setState(() {});
-        _scheduleValhallaStartupAfterMapPaint();
       });
     }
     // If GPS arrived before the map controller was ready, center the map
@@ -2409,10 +2378,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       }
 
       if (archiveFile == null) {
-        if (mounted) {
-          setState(() => _valhallaStatus = 'Загружаем дорожный граф Шымкента…');
-        }
-        final directory = await getApplicationSupportDirectory();
+final directory = await getApplicationSupportDirectory();
         archiveFile = File('${directory.path}/shymkent-valhalla.tar');
         isManagedArchive = true;
         final managedExists = await archiveFile.exists().timeout(
@@ -2454,7 +2420,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       }
 
       if (mounted) {
-        setState(() => _valhallaStatus = 'Подключаем офлайн-маршрутизатор…');
       }
       final initializeTimer = Stopwatch()..start();
       final initialized = await _valhallaChannel.invokeMapMethod<String, dynamic>(
@@ -2473,14 +2438,8 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       // Engine initialization is the readiness boundary. Do not block startup
       // on a synthetic route: real route requests validate routing on demand.
       await prefs.setString('valhalla_tile_extract_path', archiveFile.path);
-      _valhallaExtractPath = archiveFile.path;
       _valhallaReady = true;
-      if (mounted) {
-        setState(() {
-          _valhallaStatus = 'Офлайн-маршрутизация Шымкента готова';
-        });
-      }
-      debugPrint('BAKE Valhalla ready: ${archiveFile.path}');
+debugPrint('BAKE Valhalla ready: ${archiveFile.path}');
       return true;
     } catch (error) {
       _valhallaReady = false;
@@ -2488,12 +2447,7 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
         if (await archiveFile.exists()) await archiveFile.delete();
         await prefs.remove('valhalla_tile_extract_path');
       }
-      if (mounted) {
-        setState(() {
-          _valhallaStatus = 'Офлайн-граф не подключён; при наличии сети доступен онлайн-маршрут';
-        });
-      }
-      debugPrint('BAKE automatic Valhalla setup failed: $error');
+debugPrint('BAKE automatic Valhalla setup failed: $error');
       return false;
     }
   }
@@ -2506,7 +2460,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       ..start();
     if (mounted) setState(() => _flutterMapExperimentLoading = true);
     try {
-      final prefs = await SharedPreferences.getInstance();
       final style = await StyleReader(
         uri: 'https://tiles.openfreemap.org/styles/liberty',
       ).read();
@@ -2550,7 +2503,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
             ));
           },
         );
-        _flutterMapExperimentEnabled = true;
         if (!_manualOfflineMapSelection) {
           _offlineMapSelected = false;
         }
@@ -2960,7 +2912,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       _recordGpsDiagnostic(event: 'LOCATE_FIX', position: position, rawPoint: point, displayPoint: point);
       if (!mounted) return;
       _freeDriveDisplayLocation = point;
-      _freeDriveFixTimestamp = position.timestamp;
       _mapFollowEnabled = recenterMap;
       setState(() {
         _currentLocation = point;
@@ -4271,10 +4222,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
       }
     }
 
-    final addressMatch = RegExp(
-      r'^(.*?)\s*(?:,|\s)\s*(?:дом\s*|д\.?\s*|№\s*)?(\d+[0-9а-яa-z]*(?:/\d+[0-9а-яa-z]*)?)$',
-      caseSensitive: false,
-    ).firstMatch(trimmed);
     final requestUris = <Uri>[];
     // Start the city lookup alongside Photon so a slow Nominatim response
     // cannot consume the entire online-search timeout before Photon starts.
@@ -4781,22 +4728,6 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
     }
   }
 
-  void _resetRouteOrigin() {
-    setState(() {
-      _routeOrigin = null;
-      _routeProgressSegmentIndex = 0;
-_navigationMatchedLocation = null;
-      _routePoints = [];
-      _routeReady = false;
-      _instructions = [];
-      _routeDistanceMeters = null;
-      _routeDurationSeconds = null;
-      _remainingRouteDistanceMeters.value = null;
-      _message = AppLocale.pick('Начальная точка снова определяется по GPS.', 'Бастапқы нүкте қайтадан GPS арқылы анықталады.', 'Starting point will be detected by GPS again.');
-    });
-    unawaited(_removeSavedRoutePoint(_savedRouteOriginKey));
-  }
-
   void _selectDestination(LatLng point) {
     final wasNavigating = _navigationActive;
     // Invalidate every in-flight route request for the previous destination.
@@ -4836,18 +4767,6 @@ _navigationMatchedLocation = null;
         111320.0 * math.cos(point.latitude * math.pi / 180);
     final longitude =
         point.longitude + east / math.max(1.0, longitudeScale);
-    return LatLng(latitude, longitude);
-  }
-
-  LatLng _offsetRouteCue(LatLng point, double bearingDegrees, double sideMeters) {
-    final radians = bearingDegrees * math.pi / 180;
-    // Place the cue consistently on the right-hand side of the route.
-    final east = math.cos(radians) * sideMeters;
-    final north = -math.sin(radians) * sideMeters;
-    final latitude = point.latitude + north / 111320.0;
-    final longitudeScale =
-        111320.0 * math.cos(point.latitude * math.pi / 180);
-    final longitude = point.longitude + east / math.max(1.0, longitudeScale);
     return LatLng(latitude, longitude);
   }
 
@@ -4893,50 +4812,6 @@ _navigationMatchedLocation = null;
       _routePoints[segmentIndex + 1].latitude,
       _routePoints[segmentIndex + 1].longitude,
     );
-  }
-
-  bool _isRouteManeuverMarker(RouteInstruction instruction) {
-    const maneuverTypes = <String>{
-      'turn',
-      'fork',
-      'merge',
-      'on ramp',
-      'off ramp',
-      'end of road',
-      'roundabout',
-      'rotary',
-      'roundabout turn',
-      'exit roundabout',
-      'exit rotary',
-    };
-    return maneuverTypes.contains(instruction.maneuverType.trim().toLowerCase());
-  }
-
-  String _maneuverArrowGlyph(RouteInstruction instruction) {
-    final type = instruction.maneuverType.trim().toLowerCase();
-    final modifier = instruction.maneuverModifier.trim().toLowerCase();
-    if (type.contains('roundabout') || type == 'rotary') return '↻';
-    switch (modifier) {
-      case 'slight left':
-        return '↖';
-      case 'left':
-        return '↰';
-      case 'sharp left':
-      case 'uturn':
-      case 'uturn left':
-        return '↶';
-      case 'slight right':
-        return '↗';
-      case 'right':
-        return '↱';
-      case 'sharp right':
-      case 'uturn right':
-        return '↷';
-      case 'straight':
-        return '↑';
-      default:
-        return '➤';
-    }
   }
 
   IconData _maneuverIcon(RouteInstruction? instruction) {
@@ -5216,7 +5091,6 @@ _navigationMatchedLocation = null;
       _navigationCursorSnapLocation = _currentLocation == null
           ? null
           : _projectVehicleToActiveRoute(_currentLocation!);
-      _navigationAlternativesCleared = false;
       _maneuverPromptTracker.clear();
       _longDistancePromptedManeuvers.clear();
       _instructionIndex = _instructions.isNotEmpty && _instructions.length > 1 ? 1 : 0;
@@ -5306,7 +5180,6 @@ _navigationMatchedLocation = null;
       _navigationActive = false;
       _routeActionDismissed = true;
       _routeReady = false;
-      _navigationAlternativesCleared = true;
       _selectedMapPointAddress = '';
       _routeProgressSegmentIndex = 0;
 _navigationMatchedLocation = null;
@@ -5565,35 +5438,6 @@ _navigationMatchedLocation = null;
     return const <bool>[false, true, false];
   }
 
-  Widget _buildManeuverDistanceCue() {
-    final distance = _distanceToNextManeuverMeters;
-    if (distance == null) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF169B55), width: 1.5),
-        boxShadow: const [BoxShadow(color: Color(0x44000000), blurRadius: 5)],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            _maneuverIcon(_instructionIndex < _instructions.length
-                ? _instructions[_instructionIndex]
-                : null),
-            size: 17,
-            color: const Color(0xFF169B55),
-          ),
-          const SizedBox(width: 4),
-          Text('${distance.round()} м',
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
-        ],
-      ),
-    );
-  }
-
   Future<void> _refreshRoadSpeedLimit(LatLng point, {bool force = false}) async {
     if (_speedLimitLookupInProgress) return;
     final now = DateTime.now();
@@ -5675,16 +5519,6 @@ _navigationMatchedLocation = null;
   double _bearingDifference(double a, double b) {
     final difference = (a - b).abs() % 360;
     return difference > 180 ? 360 - difference : difference;
-  }
-
-  double _mapMarkerCollisionDistanceMeters() {
-    // Marker dimensions are measured in screen pixels. Convert a 44 px
-    // collision margin to ground distance for the current map zoom.
-    final latitude = (_currentLocation ?? _shymkent).latitude;
-    final metersPerPixel = 156543.03392 *
-        math.cos(latitude * math.pi / 180) /
-        math.pow(2, _mapCameraZoom);
-    return (metersPerPixel * 44).clamp(25.0, 600.0).toDouble();
   }
 
   Color _roadAlertColor(RoadAlert alert) => switch (alert.kind) {
@@ -5908,9 +5742,6 @@ _navigationMatchedLocation = null;
       _confirmedRoadReportsLoadInProgress = false;
     }
   }
-
-  String _normalizedRoadReportType(Map<String, dynamic> report) =>
-      (report['type'] ?? '').toString().trim().toLowerCase();
 
   String _roadReportClassificationText(Map<String, dynamic> report) =>
       [report['type'], report['title'], report['comment'], report['address']]
@@ -6625,7 +6456,6 @@ _navigationMatchedLocation = null;
           unawaited(_setKeepScreenOn(false));
           _routeAlternatives = <Map<String, dynamic>>[];
           _selectedRouteIndex = 0;
-          _navigationAlternativesCleared = true;
           _routeActionDismissed = true;
           _message = AppLocale.pick('Вы прибыли в пункт назначения.', 'Межелі жерге жеттіңіз.', 'You have arrived at your destination.');
           _searchController.clear();
@@ -6740,61 +6570,6 @@ _navigationMatchedLocation = null;
       a.longitude + (b.longitude - a.longitude) * bestT,
     );
     return <LatLng>[projected, ..._routePoints.skip(bestI + 1)];
-  }
-
-  String _routeDirectionCueText() {
-    if (_instructionIndex >= _instructions.length) return '‹   ▲   ›';
-    final m = _instructions[_instructionIndex].maneuverModifier.toLowerCase();
-    if (m.contains('left') || m.contains('uturn')) return '◀   ↑   ›';
-    if (m.contains('right')) return '‹   ↑   ▶';
-    return '‹   ▲   ›';
-  }
-
-  Widget _buildRouteDirectionCue() {
-    final m = _instructionIndex < _instructions.length ? _instructions[_instructionIndex].maneuverModifier.toLowerCase() : 'straight';
-    final left = m.contains('left') || m.contains('uturn'), right = m.contains('right');
-    const faded = Color(0x8877A98A), active = Color(0xFF16864A);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-      decoration: BoxDecoration(color: const Color(0xAAFFFFFF), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0x6673A987))),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.arrow_left, size: 20, color: left ? active : faded),
-        const SizedBox(width: 3),
-        Icon(Icons.arrow_upward, size: 20, color: (!left && !right) ? active : faded),
-        const SizedBox(width: 3),
-        Icon(Icons.arrow_right, size: 20, color: right ? active : faded),
-        const SizedBox(width: 5),
-        Text(_distanceToNextManeuverMeters == null ? '—' : (_distanceToNextManeuverMeters! >= 1000 ? '${(_distanceToNextManeuverMeters! / 1000).toStringAsFixed(1)} км' : '${_distanceToNextManeuverMeters!.round()} м'),
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF263238))),
-      ]),
-    );
-  }
-
-  List<Marker> _buildOfflineRouteArrowMarkers(List<LatLng> points) {
-    if (points.length < 2 || _instructions.isEmpty) return <Marker>[];
-    final result = <Marker>[];
-    for (var i = 0; i < _instructions.length; i++) {
-      final instruction = _instructions[i];
-      if (!_isRouteManeuverMarker(instruction)) continue;
-      if (_navigationActive && i <= _instructionIndex) continue;
-      result.add(Marker(
-        point: instruction.location,
-        width: 34,
-        height: 34,
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFF2378C8), width: 2),
-            boxShadow: const [
-              BoxShadow(color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 1)),
-            ],
-          ),
-          child: Icon(_maneuverIcon(instruction), color: const Color(0xFF2378C8), size: 21),
-        ),
-      ));
-    }
-    return result;
   }
 
   double _distanceToRouteMeters(LatLng position) {
@@ -6942,7 +6717,6 @@ _navigationMatchedLocation = null;
       if (merged.length > _routeAlternatives.length) {
         setState(() {
           _routeAlternatives = merged;
-          _navigationAlternativesCleared = false;
         });
       }
     } catch (error) {
@@ -6998,7 +6772,6 @@ _navigationMatchedLocation = null;
         // Drop branches from the previous route before calculating from live GPS.
         _routeAlternatives = <Map<String, dynamic>>[];
         _selectedRouteIndex = 0;
-        _navigationAlternativesCleared = true;
       }
       _message = automaticReroute ? AppLocale.pick('Вы отклонились от маршрута. Перестраиваем…', 'Маршруттан ауытқыдыңыз. Қайта құрудамыз…', 'You left the route. Recalculating…') : AppLocale.pick('Строим варианты маршрута…', 'Маршрут нұсқалары құрылуда…', 'Building route options…');
     });
@@ -7161,7 +6934,6 @@ _navigationMatchedLocation = null;
       setState(() {
         _routeAlternatives = validRoutes;
         _selectedRouteIndex = 0;
-        _navigationAlternativesCleared = false;
         _routeProgressSegmentIndex = 0;
 _navigationMatchedLocation = null;
         _routePoints = points;
@@ -7240,42 +7012,6 @@ _navigationMatchedLocation = null;
         setState(() => _isBuildingRoute = false);
       }
     }
-  }
-
-  String _routeAlternativeLabel(int index) {
-    if (_routeAlternatives.isEmpty || index < 0 ||
-        index >= _routeAlternatives.length) {
-      return AppLocale.pick('Вариант маршрута', 'Маршрут нұсқасы', 'Route option');
-    }
-
-    var shortestIndex = 0;
-    var fastestIndex = 0;
-    for (var i = 1; i < _routeAlternatives.length; i++) {
-      final candidate = _routeAlternatives[i];
-      final shortest = _routeAlternatives[shortestIndex];
-      final fastest = _routeAlternatives[fastestIndex];
-      if ((candidate['distance'] as num) < (shortest['distance'] as num)) {
-        shortestIndex = i;
-      }
-      if ((candidate['duration'] as num) < (fastest['duration'] as num)) {
-        fastestIndex = i;
-      }
-    }
-
-    if (index == shortestIndex && index == fastestIndex) {
-      return AppLocale.pick(
-        'Самый короткий и быстрый',
-        'Ең қысқа әрі жылдам',
-        'Shortest and fastest',
-      );
-    }
-    if (index == shortestIndex) {
-      return AppLocale.pick('Самый короткий', 'Ең қысқа', 'Shortest');
-    }
-    if (index == fastestIndex) {
-      return AppLocale.pick('Самый быстрый', 'Ең жылдам', 'Fastest');
-    }
-    return AppLocale.pick('Альтернативный', 'Балама маршрут', 'Alternative');
   }
 
   void _selectRouteAlternative(int index) {
@@ -8513,7 +8249,6 @@ _navigationMatchedLocation = null;
     return _alternativeHitTestCache;
   }
 
-  bool _alternativeTapInProgress = false;
 
   bool _trySelectAlternativeAt(LatLng point) {
     // MapOptions.onTap is a tap-recognizer callback; long presses are
@@ -8599,26 +8334,6 @@ _navigationMatchedLocation = null;
       ));
     }
     if (_navigationActive) unawaited(_speakCurrentInstruction());
-  }
-
-  double _distanceToPolylineMeters(LatLng position, List<LatLng> points) {
-    if (points.length < 2) return double.infinity;
-    const latScale = 110540.0;
-    final lonScale = 111320.0 * math.cos(position.latitude * math.pi / 180);
-    final px = position.longitude * lonScale;
-    final py = position.latitude * latScale;
-    var best = double.infinity;
-    for (var i = 0; i < points.length - 1; i++) {
-      final a = points[i], b = points[i + 1];
-      final ax = a.longitude * lonScale, ay = a.latitude * latScale;
-      final dx = (b.longitude - a.longitude) * lonScale;
-      final dy = (b.latitude - a.latitude) * latScale;
-      final len2 = dx * dx + dy * dy;
-      final t = len2 == 0 ? 0.0 : (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0).toDouble();
-      final ex = px - ax - t * dx, ey = py - ay - t * dy;
-      best = math.min(best, math.sqrt(ex * ex + ey * ey));
-    }
-    return best;
   }
 
   Future<void> _rememberMapAddress(String address, LatLng point) async {
@@ -8768,52 +8483,6 @@ _navigationMatchedLocation = null;
     _selectDestination(point);
     if (mounted) setState(() => _selectedMapPointAddress = address);
     await _buildRoute();
-  }
-
-  Future<void> _openPointMenu(LatLng point) async {
-    if (!mounted) return;
-    await HapticFeedback.lightImpact();
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: Text(AppLocale.tr('Что здесь')),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                unawaited(_showPointDetails(point));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.flag_outlined, color: Colors.red),
-              title: Text(AppLocale.tr('Выбрать как пункт назначения')),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                unawaited(_selectMapDestination(point));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.add_location_alt_outlined),
-              title: Text(AppLocale.tr('Добавить точку маршрута')),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                unawaited(_addRouteStop(point));
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.share_outlined),
-              title: Text(AppLocale.tr('Скопировать ссылку на точку')),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                unawaited(_sharePoint(point));
-              },
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
     String _formatShymkentMapAddress({
@@ -8968,18 +8637,6 @@ _navigationMatchedLocation = null;
     } catch (error) {
       debugPrint('BAKE Nominatim reverse failed: $error');
       return '';
-    }
-  }
-
-  Future<void> _resolveSelectedMapPointAddress(LatLng point) async {
-    try {
-      final address = await _lookupPhotonReverseAddress(point);
-      if (address == 'Адрес не найден.') return;
-      await _rememberMapAddress(address, point);
-      if (!mounted || _destination != point) return;
-      setState(() => _message = 'Метка: $address');
-    } catch (error) {
-      debugPrint('BAKE Photon reverse lookup failed: $error');
     }
   }
 
@@ -11533,8 +11190,6 @@ class _NavigatorSettingsScreenState extends State<NavigatorSettingsScreen> {
   bool _loading = true;
   String? _offlineMapPath;
   bool _offlineMapAutoConnected = false;
-  double _kazakhstanMapProgress = 0;
-  String _kazakhstanMapDownloadStatus = '';
   String? _valhallaExtractPath;
   bool _importingValhallaExtract = false;
   String _valhallaStatus = 'Офлайн-граф ещё не подключён';

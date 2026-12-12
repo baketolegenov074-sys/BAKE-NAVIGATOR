@@ -489,8 +489,6 @@ class _RoadAdminPageState extends State<RoadAdminPage> {
     if (mounted) setState(() => _localPendingCount = pending);
   }
 
-  @override
-
   Future<void> _loadReports() async {
     if (mounted) setState(() { _loading = true; _error = null; });
     await _loadLocalPendingCount();

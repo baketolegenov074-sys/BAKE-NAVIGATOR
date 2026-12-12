@@ -839,7 +839,6 @@ class OfflineAddressSearch {
       if (lat == null || lon == null) continue;
       final kind = item['kind']?.toString().toLowerCase() ?? '';
       final street = item['street']?.toString().trim() ?? '';
-      final name = item['name']?.toString().trim() ?? '';
       final house = item['house']?.toString().trim() ?? '';
       final label = item['label']?.toString().trim() ?? '';
       // Ignore arbitrary POIs and neighbourhood landmarks: only address

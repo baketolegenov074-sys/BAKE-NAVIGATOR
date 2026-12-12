@@ -284,31 +284,6 @@ class _AppDiagnosticsScreenState extends State<AppDiagnosticsScreen> with Widget
     }
   }
 
-  Future<void> _shareLastScreenRecording() async {
-    try {
-      await _loadScreenRecordings();
-      final path = await _screenRecordingChannel.invokeMethod<String>('lastRecordingPath');
-      if (path == null || path.isEmpty || !await File(path).exists()) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Сохранённой записи нет.')),
-          );
-        }
-        return;
-      }
-      await Share.shareXFiles(
-        [XFile(path)],
-        text: 'Запись экрана BAKE Navigator для диагностики',
-      );
-    } on PlatformException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось открыть запись: ${error.message ?? error.code}')),
-        );
-      }
-    }
-  }
-
   Future<void> _loadCloudErrors() async {
     if (_loadingCloudErrors) return;
     setState(() {
