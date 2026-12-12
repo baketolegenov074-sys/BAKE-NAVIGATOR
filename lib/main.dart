@@ -6323,8 +6323,17 @@ _navigationMatchedLocation = null;
     final lonScale = 111320.0 * math.cos(rawPoint.latitude * math.pi / 180);
     final px = rawPoint.longitude * lonScale;
     final py = rawPoint.latitude * latScale;
-    final first = 0;
-    final last = _routePoints.length - 2;
+    // Search only around the vehicle's accepted route progress. Scanning the
+    // whole route on every GPS fix can snap the cursor to a later parallel road
+    // or crossing segment, and becomes expensive on long, detailed routes.
+    final progressAnchor = math.max(
+      _routeProgressSegmentIndex,
+      _navigationFixSegmentIndex,
+    );
+    final first = (progressAnchor - 1)
+        .clamp(0, _routePoints.length - 2)
+        .toInt();
+    final last = math.min(_routePoints.length - 2, first + 80).toInt();
     var bestDistance = double.infinity;
     var bestIndex = -1;
     var bestT = 0.0;
