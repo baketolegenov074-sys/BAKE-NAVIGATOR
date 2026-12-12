@@ -69,6 +69,13 @@ private class BakeMapLibrePlatformView(
             map = readyMap
             readyMap.uiSettings.isLogoEnabled = false
             readyMap.uiSettings.isAttributionEnabled = true
+            // FlutterMap still owns gestures and overlay hit-testing during
+            // this staged renderer migration; MapLibre renders the basemap.
+            readyMap.uiSettings.isScrollGesturesEnabled = false
+            readyMap.uiSettings.isZoomGesturesEnabled = false
+            readyMap.uiSettings.isRotateGesturesEnabled = false
+            readyMap.uiSettings.isTiltGesturesEnabled = false
+            readyMap.uiSettings.isDoubleTapGesturesEnabled = false
             readyMap.addOnCameraIdleListener {
                 if (!disposed) channel.invokeMethod("cameraChanged", cameraPayload(readyMap.cameraPosition))
             }
