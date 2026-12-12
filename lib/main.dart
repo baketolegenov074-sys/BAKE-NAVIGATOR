@@ -1559,11 +1559,12 @@ class _NavigatorScreenState extends State<NavigatorScreen> with WidgetsBindingOb
   // Raw GPS remains in _currentLocation for routing, alerts and diagnostics.
   LatLng? get _vehicleDisplayLocation {
     if (_navigationActive) {
+      // During guidance, never render raw GPS as the vehicle position:
+      // an inaccurate fix can place the marker in a field or above the road.
+      // Keep only positions projected onto the active route.
       return _navigationCursorSnapLocation ??
           _navigationMatchedLocation ??
-          _navigationFixMatchedLocation ??
-          _lastReliableGpsDisplayLocation ??
-          _currentLocation;
+          _navigationFixMatchedLocation;
     }
     final matchedAt = _roadMatchedDisplayAt;
     if (_roadMatchedDisplayLocation != null &&
@@ -6352,12 +6353,15 @@ _navigationMatchedLocation = null;
       }
     }
 
-    final snapLimit = math.max(55.0, fix.accuracy * 1.8);
+    // Urban GPS multipath can drift 50–80 m between tall buildings.
+    // Allow a wider candidate radius, but still never display the raw fix.
+    final snapLimit = math.min(90.0, math.max(75.0, fix.accuracy * 2.2));
     if (bestIndex < 0 || bestDistance > snapLimit) {
-      // Do not teleport the vehicle marker to an unsnapped GPS outlier.
+      // Keep the last route-projected point until a trustworthy road match
+      // arrives; never jump the cursor into the sky/off the carriageway.
       return _navigationMatchedLocation ??
           _navigationFixMatchedLocation ??
-          _lastReliableGpsDisplayLocation ??
+          _navigationCursorSnapLocation ??
           rawPoint;
     }
     if (bestIndex > _routeProgressSegmentIndex) {
