@@ -62,6 +62,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var lastPoiLoad=0L
  private var alternativeRouteIndices:List<Int> = emptyList()
  private var alternativeRoutePoints:List<List<Point>> = emptyList()
+ private var alternativeRouteSegments:MutableList<Int> = mutableListOf()
  private var routeGeometry:List<Point> = emptyList()
  private var destinationPosition:LatLng? = null
  private var simulationPosition:LatLng? = null
@@ -187,6 +188,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   val alternatives=routes.mapIndexedNotNull{index,points->if(index==selectedIndex)null else index to points}.take(2)
   alternativeRouteIndices=alternatives.map{it.first}
   alternativeRoutePoints=alternatives.map{it.second}
+  alternativeRouteSegments=MutableList(alternativeRoutePoints.size){0}
   map?.getStyle{s->
    val ids=listOf("route-alt-source-1","route-alt-source-2")
    for(i in ids.indices){
@@ -238,7 +240,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
     val score=d+headingPenalty*headingPenalty
     if(score<best){best=score;result=RouteMatch(LatLng(position.latitude+py/latScale,position.longitude+px/lonScale),bearing)}
   }
-  return if(result!=null&&best<=80.0*80.0&&(travelBearing==null||angularDifference(travelBearing,result.bearing)<115.0))result else null
+  return if(result!=null&&best<=120.0*120.0&&(travelBearing==null||angularDifference(travelBearing,result.bearing)<150.0))result else null
  }
  fun routeDirectionDifference(points:List<Point>,position:LatLng,travelBearing:Double):Double?{
   if(points.size<2)return null
@@ -286,6 +288,37 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   val remaining=ArrayList<Point>(points.size-bestIndex);remaining.add(startPoint)
   for(i in (bestIndex+1)..points.lastIndex)remaining.add(points[i])
   if(remaining.size>=2)setRouteWithoutReset(remaining)
+  trimAlternativeRoutes(position)
+ }
+ private fun trimAlternativeRoutes(position:LatLng){
+  if(alternativeRoutePoints.isEmpty())return
+  val latScale=111320.0;val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
+  map?.getStyle{style->
+   val ids=listOf("route-alt-source-1","route-alt-source-2")
+   for(routeIndex in alternativeRoutePoints.indices){
+    val points=alternativeRoutePoints[routeIndex]
+    if(points.size<2)continue
+    val from=(alternativeRouteSegments.getOrNull(routeIndex)?.minus(12)?:0).coerceAtLeast(0)
+    val to=((alternativeRouteSegments.getOrNull(routeIndex)?:0)+240).coerceAtMost(points.lastIndex-1)
+    var bestDistance=Double.MAX_VALUE;var bestIndex=from;var bestPoint:Point?=null
+    for(i in from..to){
+     val a=points[i];val b=points[i+1]
+     val ax=(a.latitude()-position.latitude)*latScale;val ay=(a.longitude()-position.longitude)*lonScale
+     val bx=(b.latitude()-position.latitude)*latScale;val by=(b.longitude()-position.longitude)*lonScale
+     val dx=bx-ax;val dy=by-ay;val length=dx*dx+dy*dy
+     if(length<0.001)continue
+     val t=(-(ax*dx+ay*dy)/length).coerceIn(0.0,1.0)
+     val px=ax+t*dx;val py=ay+t*dy;val distance=px*px+py*py
+     if(distance<bestDistance){bestDistance=distance;bestIndex=i;bestPoint=Point.fromLngLat(a.longitude()+(b.longitude()-a.longitude())*t,a.latitude()+(b.latitude()-a.latitude())*t)}
+    }
+    val start=bestPoint?:continue
+    alternativeRouteSegments[routeIndex]=bestIndex
+    val remaining=ArrayList<Point>(points.size-bestIndex);remaining.add(start)
+    for(i in (bestIndex+1)..points.lastIndex)remaining.add(points[i])
+    val sourceId=ids.getOrNull(routeIndex)?:continue
+    style.getSourceAs<GeoJsonSource>(sourceId)?.setGeoJson(if(remaining.size>=2)LineString.fromLngLats(remaining)else FeatureCollection.fromFeatures(emptyArray()))
+   }
+  }
  }
  private fun setRouteWithoutReset(points:List<Point>){
   routeGeometry=points.toList()
@@ -327,7 +360,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   canvas.drawPath(arrowPath,outline);canvas.drawPath(arrowPath,paint)
   s.addImage("bake-gps-direction",arrow)
   s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
-   iconImage("bake-gps-direction"),iconSize(1.28f),iconRotate(Expression.get("bearing")),
+   iconImage("bake-gps-direction"),iconSize(1.8f),iconRotate(Expression.get("bearing")),
    iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),iconAllowOverlap(true),iconIgnorePlacement(true)
   ))
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
