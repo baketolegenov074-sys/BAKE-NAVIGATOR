@@ -513,7 +513,7 @@ class MainActivity : AppCompatActivity() {
  }
  private fun applyNavigationControlLayout(active:Boolean){
   val density=resources.displayMetrics.density
-  val indicators=findViewById<View>(R.id.speedIndicators)
+  val indicators=findViewById<LinearLayout>(R.id.speedIndicators)
   (indicators.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let{params->
    params.topMargin=((if(active)64 else 78)*density).toInt()
    indicators.layoutParams=params
