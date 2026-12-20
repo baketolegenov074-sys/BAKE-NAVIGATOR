@@ -326,19 +326,16 @@ class MainActivity : AppCompatActivity() {
  }
  private fun prependCurrentRoadPosition(points:List<Point>):List<Point>{
   if(points.size<2)return points
-  val loc=currentLocation?:return points
-  val road=if(offlineRouter.isReady())offlineRouter.snapToRoad(loc.latitude,loc.longitude,bearing=if(loc.hasBearing())loc.bearing else null,currentSpeedKmh=if(loc.hasSpeed())loc.speed*3.6f else 0f) else null
-  val start=road?.let{LatLng(it.latitude,it.longitude)}
-    ?:realGpsLatLng?:return points
-  val first=points.first()
-  val gap=FloatArray(1)
-  Location.distanceBetween(start.latitude,start.longitude,first.latitude(),first.longitude(),gap)
-  // Add a short, stable connector only when the route graph begins nearby.
-  if(gap[0]>120f||gap[0]<2f)return points
-  return buildList(points.size+1){
-   add(Point.fromLngLat(start.longitude,start.latitude))
-   addAll(points)
+  val live=realGpsLatLng?:currentLocation?.let{LatLng(it.latitude,it.longitude)}?:current
+  val match=mapEngine.snapToRouteMatch(points,live,maxDistanceMeters=120.0)?:return points
+  val remaining=ArrayList<Point>(points.size-match.segmentIndex)
+  remaining.add(Point.fromLngLat(match.position.longitude,match.position.latitude))
+  for(i in (match.segmentIndex+1)..points.lastIndex){
+   val next=points[i];val last=remaining.last();val gap=FloatArray(1)
+   Location.distanceBetween(last.latitude(),last.longitude(),next.latitude(),next.longitude(),gap)
+   if(gap[0]>0.5f)remaining.add(next)
   }
+  return if(remaining.size>=2)remaining else points
  }
  private fun renderRouteOptions(){
   routeOptionsView.removeAllViews()
