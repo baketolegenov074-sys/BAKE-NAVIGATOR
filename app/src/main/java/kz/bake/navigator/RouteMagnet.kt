@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 // CRITICAL: DO NOT MODIFY SNAP-TO-ROUTE MAGNET LOGIC
 class RouteMagnet {
     companion object {
-        private const val SNAP_RADIUS_METERS = 25.0
+        private const val SNAP_RADIUS_METERS = 18.0
         private const val METERS_PER_DEGREE = 111320.0
         private const val ANIMATION_DURATION_MS = 950L
         private const val STOP_SPEED_KMH = 3.0
@@ -32,7 +32,7 @@ class RouteMagnet {
     private var lastAcceptedMatch: Match? = null
     private var markerAnimator: ValueAnimator? = null
 
-    /** GPS within 25m is projected onto the active route; outside returns null. */
+    /** GPS within 18m is projected onto the active route; outside releases the magnet. */
     fun snap(
         route: List<Point>,
         gps: LatLng,
