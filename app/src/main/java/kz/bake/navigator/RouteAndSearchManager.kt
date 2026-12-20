@@ -27,7 +27,8 @@ class RouteAndSearchManager {
         val points: List<Point>,
         val distanceMeters: Double,
         val durationSeconds: Double,
-        val steps: List<NavigationStep>
+        val steps: List<NavigationStep>,
+        val segmentSpeedsKmh: List<Int> = emptyList()
     )
 
     private val http = OkHttpClient.Builder()
