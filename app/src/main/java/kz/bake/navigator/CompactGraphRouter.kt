@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileInputStream
+import java.io.BufferedInputStream
+import java.util.zip.ZipInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
@@ -39,9 +41,30 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
     fun open(uri: Uri) {
         close()
         val target = File(context.filesDir, "kazakhstan.bri")
-        context.contentResolver.openInputStream(uri).use { input ->
-            requireNotNull(input) { "Не удалось открыть файл графа" }
-            target.outputStream().use { output -> input.copyTo(output, 1024 * 1024) }
+        val raw = requireNotNull(context.contentResolver.openInputStream(uri)) { "Не удалось открыть файл графа" }
+        BufferedInputStream(raw).use { input ->
+            input.mark(4)
+            val signature = ByteArray(4)
+            val read = input.read(signature)
+            input.reset()
+            if (read == 4 && signature[0] == 'P'.code.toByte() && signature[1] == 'K'.code.toByte()) {
+                ZipInputStream(input).use { zip ->
+                    var entry = zip.nextEntry
+                    var found = false
+                    while (entry != null) {
+                        if (!entry.isDirectory && entry.name.substringAfterLast('/') == "kazakhstan.bri") {
+                            target.outputStream().use { output -> zip.copyTo(output, 1024 * 1024) }
+                            found = true
+                            break
+                        }
+                        zip.closeEntry()
+                        entry = zip.nextEntry
+                    }
+                    require(found) { "В ZIP не найден kazakhstan.bri" }
+                }
+            } else {
+                target.outputStream().use { output -> input.copyTo(output, 1024 * 1024) }
+            }
         }
         openFile(target)
     }
