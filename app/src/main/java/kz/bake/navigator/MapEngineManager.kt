@@ -108,6 +108,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var lastPoiLoad=0L
  private var alternativeRouteIndices:List<Int> = emptyList()
  private var alternativeRoutePoints:List<List<Point>> = emptyList()
+ private var alternativeRoutesVisible=true
  private var alternativeRouteSegments:MutableList<Int> = mutableListOf()
  private var routeGeometry:List<Point> = emptyList()
  private var destinationPosition:LatLng? = null
@@ -192,7 +193,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   if(routeGeometry.size>=2)route?.setGeoJson(LineString.fromLngLats(routeGeometry))
   else route?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
   for(index in 0..1){
-   val points=alternativeRoutePoints.getOrNull(index)
+   val points=if(alternativeRoutesVisible)alternativeRoutePoints.getOrNull(index) else null
    val sourceId=if(index==0)"route-alt-source-1" else "route-alt-source-2"
    val source = style.getSourceAs<GeoJsonSource>(sourceId)
    if (points != null && points.size >= 2) {
@@ -243,6 +244,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
  }
  fun setAlternativeRoutes(routes:List<List<Point>>,selectedIndex:Int){
+  alternativeRoutesVisible=true
   val alternatives=routes.mapIndexedNotNull{index,points->if(index==selectedIndex)null else index to points}.take(2)
   alternativeRouteIndices=alternatives.map{it.first}
   alternativeRoutePoints=alternatives.map{it.second}
@@ -255,6 +257,13 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
     if(points==null||points.size<2)source.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
     else source.setGeoJson(LineString.fromLngLats(points))
    }
+  }
+ }
+ fun hideAlternativeRoutes(){
+  alternativeRoutesVisible=false
+  map?.getStyle{s->
+   s.getSourceAs<GeoJsonSource>("route-alt-source-1")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+   s.getSourceAs<GeoJsonSource>("route-alt-source-2")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
   }
  }
  fun alternativeRouteAt(position:LatLng):Int?{
