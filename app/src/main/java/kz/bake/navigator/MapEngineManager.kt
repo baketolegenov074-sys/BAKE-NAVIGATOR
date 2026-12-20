@@ -104,6 +104,10 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var lastFollowPosition:LatLng?=null
  private var mapTouchActive=false
  private var manualCameraHoldUntil=0L
+ private var pinchZooming=false
+ private var manualZoomOffset=0.0
+ private var lastFollowBearing=Double.NaN
+ private var lastFollowSpeedKmh=0.0
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
  private var alternativeRouteIndices:List<Int> = emptyList()
@@ -119,10 +123,17 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onAlternativeRouteTap:(Int)->Unit,onReady:()->Unit){
   view.setOnTouchListener{_,event->
    when(event.actionMasked){
-    android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_POINTER_DOWN->mapTouchActive=true
+    android.view.MotionEvent.ACTION_DOWN->{mapTouchActive=true;pinchZooming=false}
+    android.view.MotionEvent.ACTION_POINTER_DOWN->{mapTouchActive=true;if(event.pointerCount>=2)pinchZooming=true}
+    android.view.MotionEvent.ACTION_POINTER_UP->{if(event.pointerCount>=2)pinchZooming=true}
     android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->{
      mapTouchActive=false
-     manualCameraHoldUntil=android.os.SystemClock.elapsedRealtime()+4000L
+     if(pinchZooming){
+      val target=zoomForSpeed(lastFollowSpeedKmh)
+      manualZoomOffset=((map?.cameraPosition?.zoom?:target)-target).coerceIn(-3.0,3.0)
+      manualCameraHoldUntil=android.os.SystemClock.elapsedRealtime()
+     }else manualCameraHoldUntil=android.os.SystemClock.elapsedRealtime()+4000L
+     pinchZooming=false
     }
    }
    false
@@ -462,16 +473,29 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   }
  }
  fun cameraTo(p:LatLng,zoom:Double=14.5){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(0.0).build()),500)}
- fun follow(p:LatLng,bearing:Double){
+ private fun zoomForSpeed(speedKmh:Double):Double{
+  val speed=speedKmh.coerceAtLeast(0.0)
+  return when{
+   speed<=20.0->17.8
+   speed>=60.0->15.7
+   else->17.8-(speed-20.0)*(2.1/40.0)
+  }
+ }
+ fun follow(p:LatLng,bearing:Double,speedKmh:Double=0.0){
   val now=android.os.SystemClock.elapsedRealtime()
+  lastFollowSpeedKmh=speedKmh
   if(mapTouchActive||now<manualCameraHoldUntil)return
   val previous=lastFollowPosition
-  if(previous!=null&&now-lastFollowAt<900L){
+  val camera=map?.cameraPosition
+  val currentZoom=camera?.zoom?:17.8
+  val targetZoom=(zoomForSpeed(speedKmh)+manualZoomOffset).coerceIn(14.5,19.0)
+  if(previous!=null&&now-lastFollowAt<180L){
    val moved=FloatArray(1);android.location.Location.distanceBetween(previous.latitude,previous.longitude,p.latitude,p.longitude,moved)
-   if(moved[0]<4f)return
+   val bearingChange=if(lastFollowBearing.isFinite())kotlin.math.abs(((bearing-lastFollowBearing+540.0)%360.0)-180.0)else 360.0
+   if(moved[0]<1.0f&&bearingChange<1.5&&kotlin.math.abs(currentZoom-targetZoom)<0.12)return
   }
-  lastFollowAt=now;lastFollowPosition=p
-  map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(17.0).tilt(50.0).bearing(bearing).build()),220)
+  lastFollowAt=now;lastFollowPosition=p;lastFollowBearing=bearing
+  map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(targetZoom).tilt(50.0).bearing(bearing).build()),220)
  }
  fun loadLogo(image:ImageView){scope.launch(Dispatchers.IO){try{
   val bytes=http.newCall(Request.Builder().url("https://www.maptoolkit.org/assets/maptoolkit-attribution.png").header("User-Agent","BAKE-Navigator/1.0").build()).execute().use{if(!it.isSuccessful)return@launch;it.body?.bytes()?:return@launch}
