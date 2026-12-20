@@ -162,6 +162,7 @@
                 android:layout_width="46dp"
                 android:layout_height="46dp"
                 android:background="@android:color/transparent"
+                android:backgroundTint="@null"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:padding="0dp"
