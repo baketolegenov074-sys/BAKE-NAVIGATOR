@@ -176,9 +176,18 @@ class MainActivity : AppCompatActivity() {
  }
 
  private fun setupControls(){
-  findViewById<Button>(R.id.btnAdmin).setOnClickListener{startActivity(Intent(this,AdminActivity::class.java))}
-  findViewById<Button>(R.id.btnLoadOfflineGraph).setOnClickListener{
-   graphPicker.launch(arrayOf("application/octet-stream","application/x-binary","*/*"))
+  findViewById<Button>(R.id.btnMenu).setOnClickListener{button->
+   val menu=android.widget.PopupMenu(this,button)
+   menu.menu.add(0,1,0,"АДМИН")
+   menu.menu.add(0,2,1,"ЗАГРУЗИТЬ ГРАФ")
+   menu.setOnMenuItemClickListener{item->
+    when(item.itemId){
+     1->{startActivity(Intent(this,AdminActivity::class.java));true}
+     2->{graphPicker.launch(arrayOf("application/octet-stream","application/x-binary","*/*"));true}
+     else->false
+    }
+   }
+   menu.show()
   }
   findViewById<Button>(R.id.btnZoomIn).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomIn())}
   findViewById<Button>(R.id.btnZoomOut).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomOut())}
