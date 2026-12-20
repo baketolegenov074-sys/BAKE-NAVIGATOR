@@ -111,6 +111,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var alternativeRoutesVisible=true
  private var alternativeRouteSegments:MutableList<Int> = mutableListOf()
  private var routeGeometry:List<Point> = emptyList()
+  private var routeDisplayGeometry:List<Point> = emptyList()
  private var destinationPosition:LatLng? = null
  private var destinationRoadPosition:LatLng? = null
  private var simulationPosition:LatLng? = null
@@ -190,7 +191,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
 
  private fun restoreOverlaySources(style:Style){
   val route=style.getSourceAs<GeoJsonSource>("route-source")
-  if(routeGeometry.size>=2)route?.setGeoJson(LineString.fromLngLats(routeGeometry))
+  if(routeDisplayGeometry.size>=2)route?.setGeoJson(LineString.fromLngLats(routeDisplayGeometry))
   else route?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
   for(index in 0..1){
    val points=if(alternativeRoutesVisible)alternativeRoutePoints.getOrNull(index) else null
@@ -236,8 +237,9 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  }
  fun setRoute(points:List<Point>){
   routeGeometry=points.toList()
+  routeDisplayGeometry=routeGeometry
   routeAheadSegment=0;lastRouteAheadAt=0L;lastRouteAheadPosition=null
-  map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
+  map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(routeDisplayGeometry.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(routeDisplayGeometry))}
  }
  fun setAlternativeRoutes(routes:List<List<Point>>,selectedIndex:Int){
   alternativeRoutesVisible=true
@@ -330,11 +332,25 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  }
  private fun angularDifference(a:Double,b:Double):Double=kotlin.math.abs(((a-b+540.0)%360.0)-180.0)
  fun setRouteAhead(points:List<Point>,position:LatLng,matchedSegmentIndex:Int?=null){
-  if(points.size<2)return
-  // Keep the green route exactly on its original road-graph geometry.
-  // Progress updates must never replace its start with a GPS-derived point.
-  if(matchedSegmentIndex!=null&&matchedSegmentIndex>=0){
-   routeAheadSegment=matchedSegmentIndex.coerceAtMost(points.lastIndex-1)
+  if(points.size<2||routeGeometry.size<2)return
+  val requested=(matchedSegmentIndex?:routeAheadSegment).coerceIn(0,routeGeometry.lastIndex-1)
+  // Route progress only moves forward; GPS jitter must not restore the travelled section.
+  if(requested<routeAheadSegment)return
+  routeAheadSegment=requested
+  val remaining=ArrayList<Point>(routeGeometry.size-routeAheadSegment)
+  remaining.add(Point.fromLngLat(position.longitude,position.latitude))
+  for(i in (routeAheadSegment+1)..routeGeometry.lastIndex){
+   val next=routeGeometry[i]
+   val last=remaining.last()
+   val gap=FloatArray(1)
+   android.location.Location.distanceBetween(last.latitude(),last.longitude(),next.latitude(),next.longitude(),gap)
+   if(gap[0]>0.5f)remaining.add(next)
+  }
+  routeDisplayGeometry=remaining
+  map?.getStyle{style->
+   val source=style.getSourceAs<GeoJsonSource>("route-source")
+   if(remaining.size>=2)source?.setGeoJson(LineString.fromLngLats(remaining))
+   else source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
   }
   lastRouteAheadAt=android.os.SystemClock.elapsedRealtime()
   lastRouteAheadPosition=position
@@ -426,7 +442,9 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  }
  private fun setRouteWithoutReset(points:List<Point>){
   routeGeometry=points.toList()
-  map?.getStyle{s->s.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(LineString.fromLngLats(points))}
+  routeDisplayGeometry=routeGeometry
+  routeAheadSegment=0
+  map?.getStyle{s->s.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(LineString.fromLngLats(routeDisplayGeometry))}
  }
  fun setDestination(p:LatLng?){
   destinationPosition=p
