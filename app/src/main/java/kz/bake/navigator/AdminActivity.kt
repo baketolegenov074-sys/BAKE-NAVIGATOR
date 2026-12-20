@@ -51,9 +51,11 @@ class AdminActivity : AppCompatActivity() {
         }
         root.addView(crosshair, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
+        val statusBarHeight = resources.getIdentifier("status_bar_height", "dimen", "android")
+            .let { if (it > 0) resources.getDimensionPixelSize(it) else 0 }
         adminTop = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12, 12, 12, 8)
+            setPadding(12, 12 + statusBarHeight, 12, 8)
             elevation = 10f
         }
         val top = adminTop
@@ -80,7 +82,20 @@ class AdminActivity : AppCompatActivity() {
             }
         }
         category = Spinner(this)
-        category.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, categories)
+        category.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, categories) {
+            override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View {
+                return (super.getView(position, convertView, parent) as TextView).apply {
+                    setTextColor(if (MapEngineManager.isNightMode(this@AdminActivity)) Color.rgb(226,232,240) else Color.BLACK)
+                }
+            }
+            override fun getDropDownView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View {
+                return (super.getDropDownView(position, convertView, parent) as TextView).apply {
+                    val night = MapEngineManager.isNightMode(this@AdminActivity)
+                    setTextColor(if (night) Color.rgb(226,232,240) else Color.BLACK)
+                    setBackgroundColor(if (night) Color.rgb(28,35,49) else Color.WHITE)
+                }
+            }
+        }.also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
         status = TextView(this).apply {
             text = "Переместите карту: точка под прицелом"
             textSize = 12f
@@ -151,14 +166,15 @@ class AdminActivity : AppCompatActivity() {
 
     private fun applyAdminMapStyle() {
         if (!::map.isInitialized) return
-        val url = MapEngineManager.styleUrlFor(this)
-        if (url == currentStyleUrl) return
-        currentStyleUrl = url
-        map.setStyle(Style.Builder().fromUri(url)) { saveButton.isEnabled = true }
+        val night = MapEngineManager.isNightMode(this)
+        currentStyleUrl = MapEngineManager.styleUrlFor(this)
+        MapEngineManager.themedStyleBuilder(night) { builder ->
+            if (!isFinishing) map.setStyle(builder) { saveButton.isEnabled = true }
+        }
     }
 
     private fun applyAdminChrome(night: Boolean) {
-        val background = if (night) Color.rgb(29, 33, 40) else Color.WHITE
+        val background = if (night) Color.rgb(28, 35, 49) else Color.WHITE
         val foreground = if (night) Color.rgb(242, 245, 249) else Color.BLACK
         val secondary = if (night) Color.rgb(190, 198, 208) else Color.DKGRAY
         adminTop.setBackgroundColor(background)
@@ -171,6 +187,10 @@ class AdminActivity : AppCompatActivity() {
         }
         saveButton.setTextColor(foreground)
         listButton.setTextColor(foreground)
+        window.statusBarColor = background
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (night) 0 else android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        category.invalidate()
     }
 
     private fun loadObjects() {
