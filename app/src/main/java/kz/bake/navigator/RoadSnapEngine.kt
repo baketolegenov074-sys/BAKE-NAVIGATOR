@@ -17,6 +17,8 @@ import kotlin.math.*
  * routing, speed, accuracy and off-route calculations.
  */
 class RoadSnapEngine {
+    data class Match(val position: LatLng, val bearing: Double)
+
     private data class Segment(
         val lat1: Double, val lon1: Double,
         val lat2: Double, val lon2: Double
@@ -84,7 +86,10 @@ class RoadSnapEngine {
     }
 
     @Synchronized
-    fun snap(location: Location): LatLng? {
+    fun snap(location: Location): LatLng? = snapMatch(location)?.position
+
+    @Synchronized
+    fun snapMatch(location: Location): Match? {
         if (segments.isEmpty() || !location.hasAccuracy() ||
             !location.accuracy.isFinite() || location.accuracy > MAX_ACCURACY_METERS
         ) return null
@@ -99,6 +104,8 @@ class RoadSnapEngine {
         var bestDistance = Double.MAX_VALUE
         var bestLat = Double.NaN
         var bestLon = Double.NaN
+        var bestBearing = Double.NaN
+        var bestScore = Double.MAX_VALUE
 
         for (segment in segments) {
             val ax = (segment.lon1 - lon) * scaleX
@@ -114,38 +121,37 @@ class RoadSnapEngine {
             val px = ax + t * dx
             val py = ay + t * dy
             val distance = hypot(px, py)
-            if (distance >= bestDistance) continue
-
+            var score = distance
+            var candidateBearing = (Math.toDegrees(atan2(dx, dy)) + 360.0) % 360.0
             if (heading != null) {
                 val roadBearing = (Math.toDegrees(atan2(dx, dy)) + 360.0) % 360.0
                 val difference = abs(((heading - roadBearing + 540.0) % 360.0) - 180.0)
                 val bidirectionalDifference = minOf(difference, 180.0 - difference)
-                if (bidirectionalDifference > MAX_HEADING_DIFFERENCE_DEGREES) continue
+                score += bidirectionalDifference * 0.12
+                if (difference > 90.0) candidateBearing = (candidateBearing + 180.0) % 360.0
             }
-
+            if (score >= bestScore) continue
+            bestScore = score
             bestDistance = distance
             bestLat = lat + py / scaleY
             bestLon = lon + px / scaleX
+            bestBearing = candidateBearing
         }
 
-        val maxSnapDistance = if (moving) {
-            minOf(MAX_MOVING_SNAP_METERS, maxOf(5.0, location.accuracy * 0.8))
-        } else {
-            minOf(MAX_STATIONARY_SNAP_METERS, maxOf(3.0, location.accuracy * 0.9))
-        }
-        if (bestDistance > maxSnapDistance || !bestLat.isFinite() || !bestLon.isFinite()) return null
-        return LatLng(bestLat, bestLon)
+        val maxSnapDistance = if (moving) MAX_MOVING_SNAP_METERS else MAX_STATIONARY_SNAP_METERS
+        if (bestDistance > maxSnapDistance || !bestLat.isFinite() || !bestLon.isFinite() || !bestBearing.isFinite()) return null
+        return Match(LatLng(bestLat, bestLon), bestBearing)
     }
 
     private companion object {
         const val METERS_PER_DEGREE = 111320.0
         const val CACHE_TTL_MS = 30_000L
         const val CACHE_MOVE_METERS = 45f
-        const val MAX_ACCURACY_METERS = 25f
+        const val MAX_ACCURACY_METERS = 60f
         const val MIN_HEADING_SPEED_MPS = 2.5f
-        const val MAX_HEADING_DIFFERENCE_DEGREES = 55.0
-        const val MAX_MOVING_SNAP_METERS = 18.0
-        const val MAX_STATIONARY_SNAP_METERS = 8.0
+        const val MAX_HEADING_DIFFERENCE_DEGREES = 180.0
+        const val MAX_MOVING_SNAP_METERS = 35.0
+        const val MAX_STATIONARY_SNAP_METERS = 25.0
         val DRIVABLE_HIGHWAYS = setOf(
             "motorway", "motorway_link", "trunk", "trunk_link",
             "primary", "primary_link", "secondary", "secondary_link",
