@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.location.Location
 import android.os.Bundle
 import android.view.View
+import android.view.animation.LinearInterpolator
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
@@ -78,6 +79,37 @@ class MainActivity : AppCompatActivity() {
  }
  private val roadSnapEngine=RoadSnapEngine()
  private val routeMagnet=RouteMagnet()
+ private val navigationLinearInterpolator=LinearInterpolator()
+ private var navigationVisualProgressMeters=0.0
+ private var navigationCorrectionMeters=0.0
+ private var navigationSpeedMps=0.0
+ private var navigationLastTickAt=0L
+ private var navigationLastLocation:Location?=null
+ private val navigationMotionHandler=android.os.Handler(android.os.Looper.getMainLooper())
+ private val navigationMotionTicker=object:Runnable{
+  override fun run(){
+   if(!navigating||navigationSpeedMps<=2.7777778||routePoints.size<2)return
+   val now=android.os.SystemClock.elapsedRealtime()
+   val previous=navigationLastTickAt.takeIf{it>0L}?:now
+   val dt=((now-previous).coerceIn(0L,80L))/1000.0
+   navigationLastTickAt=now
+   navigationVisualProgressMeters+=navigationSpeedMps*dt
+   if(kotlin.math.abs(navigationCorrectionMeters)>0.01){
+    val fraction=navigationLinearInterpolator.getInterpolation((dt/0.36).coerceIn(0.0,1.0).toFloat()).toDouble()
+    val correction=navigationCorrectionMeters*fraction
+    navigationVisualProgressMeters+=correction
+    navigationCorrectionMeters-=correction
+   }
+   val frame=pointAtRouteProgress(navigationVisualProgressMeters)
+   if(frame!=null){
+    val (position,bearing,segment)=frame
+    navigationLastLocation?.let{mapEngine.updateRealLocation(it,position,bearing,snapImmediately=true)}
+    mapEngine.follow(position,bearing)
+    mapEngine.setRouteAhead(routePoints,position,segment)
+   }
+   navigationMotionHandler.postDelayed(this,16L)
+  }
+ }
  private var lastRoadRefreshRequestedAt=0L
  private var roadRefreshJob:Job?=null
  private var alternatives:List<RouteAndSearchManager.RouteResult> = emptyList()
@@ -575,6 +607,43 @@ class MainActivity : AppCompatActivity() {
  private fun startGps(){
   locationManager.start({loc,p->processGpsFix(loc,p)},::setStatus)
  }
+ private fun pointAtRouteProgress(progressMeters:Double):Triple<LatLng,Double,Int>?{
+  if(routePoints.size<2)return null
+  var remaining=progressMeters.coerceAtLeast(0.0)
+  for(index in 0 until routePoints.lastIndex){
+   val a=routePoints[index];val b=routePoints[index+1]
+   val distance=FloatArray(1)
+   Location.distanceBetween(a.latitude(),a.longitude(),b.latitude(),b.longitude(),distance)
+   val length=distance[0].toDouble()
+   if(length<=0.01)continue
+   if(remaining<=length||index==routePoints.lastIndex-1){
+    val t=(remaining/length).coerceIn(0.0,1.0)
+    val dLon=Math.toRadians(b.longitude()-a.longitude())
+    val lat1=Math.toRadians(a.latitude());val lat2=Math.toRadians(b.latitude())
+    val bearing=(Math.toDegrees(kotlin.math.atan2(kotlin.math.sin(dLon)*kotlin.math.cos(lat2),kotlin.math.cos(lat1)*kotlin.math.sin(lat2)-kotlin.math.sin(lat1)*kotlin.math.cos(lat2)*kotlin.math.cos(dLon)))+360.0)%360.0
+    return Triple(LatLng(a.latitude()+(b.latitude()-a.latitude())*t,a.longitude()+(b.longitude()-a.longitude())*t),bearing,index)
+   }
+   remaining-=length
+  }
+  val last=routePoints.last()
+  return Triple(LatLng(last.latitude(),last.longitude()),0.0,routePoints.lastIndex-1)
+ }
+ private fun updateNavigationMotion(loc:Location,match:RouteMagnet.Match?,speedKmh:Double){
+  navigationLastLocation=loc
+  navigationSpeedMps=if(loc.hasSpeed()&&loc.speed.isFinite())loc.speed.toDouble().coerceAtLeast(0.0) else speedKmh/3.6
+  if(speedKmh>10.0&&match!=null){
+   if(navigationLastTickAt==0L){navigationVisualProgressMeters=match.routeProgressMeters;navigationCorrectionMeters=0.0}
+   else navigationCorrectionMeters=match.routeProgressMeters-navigationVisualProgressMeters
+   routeMagnet.cancelAnimation()
+   navigationLastTickAt=android.os.SystemClock.elapsedRealtime()
+   navigationMotionHandler.removeCallbacks(navigationMotionTicker)
+   navigationMotionHandler.post(navigationMotionTicker)
+  }else{
+   navigationMotionHandler.removeCallbacks(navigationMotionTicker)
+   navigationLastTickAt=0L
+   navigationCorrectionMeters=0.0
+  }
+ }
  private fun processGpsFix(loc:Location,p:LatLng){
    realGpsLatLng=p
    currentLocation=loc
@@ -597,10 +666,18 @@ class MainActivity : AppCompatActivity() {
     val snappedDisplayPosition=if(activeNavigationSnap)activeRouteMatch?.position?:p else roadPosition
     val snappedBearing=if(activeNavigationSnap)activeRouteMatch?.bearing?:travelBearing else roadBearing
     if(activeNavigationSnap){
-     routeMagnet.animateTo(snappedDisplayPosition,snappedBearing?:if(loc.hasBearing())loc.bearing.toDouble() else 0.0,speedKmh){position,angle->
-      mapEngine.updateRealLocation(loc,position,angle,snapImmediately=true)
+     if(speedKmh>10.0&&activeRouteMatch!=null){
+      updateNavigationMotion(loc,activeRouteMatch,speedKmh)
+      val frame=pointAtRouteProgress(navigationVisualProgressMeters)
+      if(frame!=null)mapEngine.updateRealLocation(loc,frame.first,frame.second,snapImmediately=true)
+     }else{
+      updateNavigationMotion(loc,activeRouteMatch,speedKmh)
+      routeMagnet.animateTo(snappedDisplayPosition,snappedBearing?:if(loc.hasBearing())loc.bearing.toDouble() else 0.0,speedKmh){position,angle->
+       mapEngine.updateRealLocation(loc,position,angle,snapImmediately=true)
+      }
      }
     }else{
+     navigationMotionHandler.removeCallbacks(navigationMotionTicker);navigationLastTickAt=0L;navigationSpeedMps=0.0
      routeMagnet.seed(roadPosition,roadBearing)
      mapEngine.updateRealLocation(loc,roadPosition,roadBearing)
     }
@@ -640,7 +717,7 @@ class MainActivity : AppCompatActivity() {
      maybeReroute(loc,p)
     }
     val b=if(loc.hasBearing())loc.bearing.toDouble()else mapEngine.map?.cameraPosition?.bearing?:0.0
-    mapEngine.follow(snappedDisplayPosition, snappedBearing?:b)
+    if(navigationSpeedMps<=2.7777778)mapEngine.follow(snappedDisplayPosition,snappedBearing?:b)
    }
    val speed=calibratedSpeedKmh(loc)
    val routeSpeed=if(activeNavigation)routeSegmentSpeedKmh(loc) else null
@@ -739,13 +816,13 @@ class MainActivity : AppCompatActivity() {
  private fun hasLocationPermission():Boolean {
   return ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
  }
- override fun onPause(){themeRefreshHandler.removeCallbacks(themeRefreshTask);super.onPause();mapView.onPause()}
+ override fun onPause(){themeRefreshHandler.removeCallbacks(themeRefreshTask);navigationMotionHandler.removeCallbacks(navigationMotionTicker);super.onPause();mapView.onPause()}
  override fun onStop(){
   if(!navigating)locationManager.stopGps()
   if(gpsReceiverRegistered){unregisterReceiver(gpsReceiver);gpsReceiverRegistered=false}
   super.onStop();mapView.onStop()
  }
  override fun onLowMemory(){super.onLowMemory();mapView.onLowMemory()}
- override fun onDestroy(){routeMagnet.cancelAnimation();searchJob?.cancel();roadRefreshJob?.cancel();if(::offlineRouter.isInitialized)offlineRouter.close();locationManager.release();routeSimulation.release();voice.release();mapView.onDestroy();super.onDestroy()}
+ override fun onDestroy(){navigationMotionHandler.removeCallbacks(navigationMotionTicker);routeMagnet.cancelAnimation();searchJob?.cancel();roadRefreshJob?.cancel();if(::offlineRouter.isInitialized)offlineRouter.close();locationManager.release();routeSimulation.release();voice.release();mapView.onDestroy();super.onDestroy()}
  override fun onSaveInstanceState(outState:Bundle){super.onSaveInstanceState(outState);mapView.onSaveInstanceState(outState)}
 }
