@@ -99,6 +99,8 @@ class MainActivity : AppCompatActivity() {
  private var hasCenteredOnGpsFix=false
  private var currentLocation:Location?=null
  private var pendingDestination:LatLng?=null
+ private var pendingDestinationRoadName:String?=null
+ private var destinationRoadName:String?=null
  private var routePoints:List<Point> = emptyList()
  private var navigating=false
  private var loadingRoute=false
@@ -185,7 +187,7 @@ class MainActivity : AppCompatActivity() {
   findViewById<Button>(R.id.btnSearchClear).apply{contentDescription="Очистить поиск";setOnClickListener{searchInput.text.clear();suggestions.visibility=View.GONE}}
   suggestions.setOnItemClickListener{_,_,index,_->
    val place=suggestions.adapter.getItem(index) as RouteAndSearchManager.Place
-   suggestions.visibility=View.GONE;hideKeyboard();searchInput.setText(place.label);searchInput.clearFocus();requestRoute(LatLng(place.lat,place.lon))
+   suggestions.visibility=View.GONE;hideKeyboard();searchInput.setText(place.label);searchInput.clearFocus();requestRoute(LatLng(place.lat,place.lon),place.label)
   }
  }
  private fun showSuggestions(items:List<RouteAndSearchManager.Place>){
@@ -246,16 +248,16 @@ class MainActivity : AppCompatActivity() {
   }
  }
 
- private fun requestRoute(end:LatLng){
+ private fun requestRoute(end:LatLng,roadName:String?=null){
   if(loadingRoute)return
   suggestions.visibility=View.GONE;hideKeyboard();searchInput.clearFocus()
-  destination=end;mapEngine.setDestination(end)
-  if(currentLocation==null){pendingDestination=end;setStatus("Ждём GPS для построения маршрута…");return}
-  pendingDestination=null;loadingRoute=true;setStatus("Ищем варианты маршрута…")
+  destination=end;destinationRoadName=roadName;mapEngine.setDestination(end)
+  if(currentLocation==null){pendingDestination=end;pendingDestinationRoadName=roadName;setStatus("Ждём GPS для построения маршрута…");return}
+  pendingDestination=null;pendingDestinationRoadName=null;loadingRoute=true;setStatus("Ищем варианты маршрута…")
   lifecycleScope.launch{
    try{
     val routeStart=realGpsLatLng?:current
-    val found=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(routeStart,end)}
+    val found=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(routeStart,end,destinationRoadName)}
     if(found.isEmpty())error("Маршрут не найден")
     alternatives=found;selectedRouteIndex=0;applyRoute(0,false)
     voice.speakEvent(38,"Маршрут построен");mapEngine.cameraTo(end,14.5)
@@ -265,10 +267,10 @@ class MainActivity : AppCompatActivity() {
    finally{loadingRoute=false}
   }
  }
- private fun buildRoutesWithOfflineFirst(start:LatLng,end:LatLng):List<RouteAndSearchManager.RouteResult>{
+ private fun buildRoutesWithOfflineFirst(start:LatLng,end:LatLng,endRoadName:String?=null):List<RouteAndSearchManager.RouteResult>{
   if(!offlineRouter.isReady())error("BAKE ROUTER: граф Казахстана не загружен. OSRM отключён.")
   val localRoutes=try{
-   offlineRouter.calculateAlternatives(start.latitude,start.longitude,end.latitude,end.longitude)
+   offlineRouter.calculateAlternatives(start.latitude,start.longitude,end.latitude,end.longitude,endRoadName)
   }catch(e:Exception){
    throw IllegalStateException("BAKE ROUTER не смог построить маршрут: ${e.message?: "ошибка локального графа"}. OSRM отключён.",e)
   }
@@ -307,6 +309,9 @@ class MainActivity : AppCompatActivity() {
   activeRouteSegmentSpeedsKmh=result.segmentSpeedsKmh
   routePoints=if(keepNavigation)prependCurrentRoadPosition(result.points) else result.points
   activeSteps=result.steps
+  val arrivalStep=result.steps.lastOrNull{it.maneuverType=="arrive"}
+  val roadFinish=arrivalStep?.let{LatLng(it.latitude,it.longitude)}
+  mapEngine.setDestinationConnector(roadFinish,destination)
   nextStepIndex=if(activeSteps.firstOrNull()?.maneuverType=="depart")1 else 0
   announcedStepIndex=-1;arrivalApproachAnnounced=false;offRouteFixes=0
   mapEngine.setRoute(routePoints)
@@ -362,7 +367,7 @@ class MainActivity : AppCompatActivity() {
   setStatus("Отклонение от маршрута: ${deviation.toInt()} м. Перестраиваем…")
   lifecycleScope.launch{
    try{
-    val found=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(point,end)}
+    val found=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(point,end,destinationRoadName)}
     if(found.isEmpty())error("Новый маршрут не найден")
     alternatives=found;applyRoute(0,true);voice.speakEvent(40,"Маршрут перестроен");setStatus("Маршрут перестроен")
    }catch(e:Exception){setStatus("Перестроение не удалось; старый маршрут сохранён")}
@@ -440,19 +445,19 @@ class MainActivity : AppCompatActivity() {
      if(voiceLanguage=="kk")voice.speakClip(48) else voice.speak("Приближаемся к пункту назначения")
      arrivalApproachAnnounced=true
     }
-    if(distance<=35f){
+    if(distance<=6f){
      if(voiceLanguage=="kk")voice.speakClip(49) else voice.speak("Вы прибыли в пункт назначения")
      nextStepIndex++;arrivalApproachAnnounced=false;continue
     }
     break
    }
    if(distance<=300f&&announcedStepIndex!=nextStepIndex){
-    val rounded=if(distance<=35f)0 else (((distance+49f)/50f).toInt()*50)
+    val rounded=if(distance<=6f)0 else (((distance+49f)/50f).toInt()*50)
     val instruction=if(voiceLanguage=="kk")step.instructionKazakh else step.instruction
     if(voiceLanguage=="kk")voice.speakNavigationStep(step.maneuverType,step.maneuverModifier,step.exitNumber,rounded) else voice.speak(if(rounded>0)"Через $rounded метров: $instruction" else instruction)
     announcedStepIndex=nextStepIndex
    }
-   if(distance<=35f){nextStepIndex++;continue}
+   if(distance<=6f){nextStepIndex++;continue}
    break
   }
  }
@@ -485,12 +490,12 @@ class MainActivity : AppCompatActivity() {
   navigating=false
   if(wasNavigating)stopService(Intent(this,GpsTrackingService::class.java))
   if(hasLocationPermission())startGps()
-  routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;destination=null
+  routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;pendingDestinationRoadName=null;destination=null;destinationRoadName=null
   routePoints=emptyList();activeRouteSpeedPoints=emptyList();activeRouteSegmentSpeedsKmh=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0
   routeCard.visibility=View.GONE
   updateMapActionStackPosition()
   searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE
-  goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));mapEngine.setRoute(emptyList());mapEngine.setDestination(null);mapEngine.cameraTo(current);setStatus("Маршрут и финиш удалены")
+  goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));mapEngine.setRoute(emptyList());mapEngine.setDestination(null);mapEngine.setDestinationConnector(null,null);mapEngine.cameraTo(current);setStatus("Маршрут и финиш удалены")
  }
  private fun startSimulation(){
   setStatus("Тест-драйв")
@@ -549,7 +554,7 @@ class MainActivity : AppCompatActivity() {
    val activeNavigation=navigating&&!simulationActive
    // The real GPS puck, camera and navigation state use the same raw Android fix.
    if(!simulationActive)current=p
-   if(!simulationActive)pendingDestination?.let{pending->pendingDestination=null;requestRoute(pending)}
+   if(!simulationActive)pendingDestination?.let{pending->val name=pendingDestinationRoadName;pendingDestination=null;pendingDestinationRoadName=null;requestRoute(pending,name)}
    if(activeNavigation){
     mapEngine.setRouteAhead(routePoints,snappedDisplayPosition)
     maybeReroute(loc,p)
