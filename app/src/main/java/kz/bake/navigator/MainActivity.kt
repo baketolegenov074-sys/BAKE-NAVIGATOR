@@ -1,8 +1,10 @@
 package kz.bake.navigator
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.location.Location
@@ -87,6 +89,24 @@ class MainActivity : AppCompatActivity() {
  private var loadingRoute=false
  private var searchJob:Job?=null
  private var lastStatus="Загрузка карты"
+ private var gpsReceiverRegistered=false
+ private val gpsReceiver=object:BroadcastReceiver(){
+  override fun onReceive(context:Context?,intent:Intent?){
+   if(intent?.action!=GpsTrackingService.ACTION_LOCATION)return
+   val loc=Location("gps").apply{
+    latitude=intent.getDoubleExtra(GpsTrackingService.EXTRA_LATITUDE,0.0)
+    longitude=intent.getDoubleExtra(GpsTrackingService.EXTRA_LONGITUDE,0.0)
+    accuracy=intent.getFloatExtra(GpsTrackingService.EXTRA_ACCURACY,60f)
+    time=System.currentTimeMillis()
+    elapsedRealtimeNanos=android.os.SystemClock.elapsedRealtimeNanos()
+    if(intent.getBooleanExtra(GpsTrackingService.EXTRA_HAS_SPEED,false))
+     speed=intent.getFloatExtra(GpsTrackingService.EXTRA_SPEED,0f)
+    if(intent.getBooleanExtra(GpsTrackingService.EXTRA_HAS_BEARING,false))
+     bearing=intent.getFloatExtra(GpsTrackingService.EXTRA_BEARING,0f)
+   }
+   processGpsFix(loc,LatLng(loc.latitude,loc.longitude))
+  }
+ }
 
  private val permissionLauncher=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){ result ->
   if(result[Manifest.permission.ACCESS_FINE_LOCATION]==true||result[Manifest.permission.ACCESS_COARSE_LOCATION]==true) startGps()
@@ -327,14 +347,30 @@ class MainActivity : AppCompatActivity() {
  }
  private fun startNavigation(){
   if(routePoints.isEmpty())return
-  navigating=true;goButton.text="ЗАВЕРШИТЬ";goButton.setBackgroundColor(Color.rgb(239,124,0))
+  navigating=true
+  locationManager.stopGps()
+  try{
+   ContextCompat.startForegroundService(this,Intent(this,GpsTrackingService::class.java))
+  }catch(e:Exception){
+   navigating=false
+   startGps()
+   setStatus("Не удалось запустить GPS в фоне: ${e.message?: "ошибка"}")
+   return
+  }
+  goButton.text="ЗАВЕРШИТЬ";goButton.setBackgroundColor(Color.rgb(239,124,0))
   mapEngine.follow(current,currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0);setStatus("Ведение маршрута включено")
  }
  private fun stopNavigation(){
-  navigating=false;routeSimulation.stopSimulation();goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));restoreRealGpsPosition();setStatus("Ведение остановлено; маршрут сохранён")
+  navigating=false;stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation()
+  if(hasLocationPermission())startGps()
+  goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));restoreRealGpsPosition();setStatus("Ведение остановлено; маршрут сохранён")
  }
  private fun resetRoute(){
-  navigating=false;routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;destination=null
+  val wasNavigating=navigating
+  navigating=false
+  if(wasNavigating)stopService(Intent(this,GpsTrackingService::class.java))
+  if(hasLocationPermission())startGps()
+  routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;destination=null
   routePoints=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();offRouteFixes=0
   routeCard.visibility=View.GONE
   searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE
@@ -357,7 +393,9 @@ class MainActivity : AppCompatActivity() {
   mapEngine.cameraTo(real,if(navigating)17.0 else 16.0)
  }
  private fun startGps(){
-  locationManager.start({loc,p->
+  locationManager.start({loc,p->processGpsFix(loc,p)},::setStatus)
+ }
+ private fun processGpsFix(loc:Location,p:LatLng){
    realGpsLatLng=p
    currentLocation=loc
    current=p
@@ -401,17 +439,27 @@ class MainActivity : AppCompatActivity() {
     if(voiceLanguage=="kk")voice.speakSpeedLimit(limit) else voice.speak("Внимание. Ограничение скорости $limit километров в час")
    }
    debugText.text="GPS ±${loc.accuracy.toInt()} м  ·  ${if(navigating)"Ведение" else "Ожидание"}"
-  },::setStatus)
  }
  private fun hideKeyboard(){(getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(searchInput.windowToken,0)}
  private fun setStatus(message:String){lastStatus=message;if(::debugText.isInitialized)debugText.text=message}
  override fun onStart(){super.onStart();mapView.onStart()}
- override fun onResume(){super.onResume();mapView.onResume();if(::locationManager.isInitialized&&hasLocationPermission())startGps()}
+ override fun onResume(){
+  super.onResume();mapView.onResume()
+  if(!gpsReceiverRegistered){
+   ContextCompat.registerReceiver(this,gpsReceiver,IntentFilter(GpsTrackingService.ACTION_LOCATION),ContextCompat.RECEIVER_NOT_EXPORTED)
+   gpsReceiverRegistered=true
+  }
+  if(::locationManager.isInitialized&&hasLocationPermission()&&!navigating)startGps()
+ }
  private fun hasLocationPermission():Boolean {
   return ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
  }
  override fun onPause(){super.onPause();mapView.onPause()}
- override fun onStop(){locationManager.stopGps();super.onStop();mapView.onStop()}
+ override fun onStop(){
+  if(!navigating)locationManager.stopGps()
+  if(gpsReceiverRegistered){unregisterReceiver(gpsReceiver);gpsReceiverRegistered=false}
+  super.onStop();mapView.onStop()
+ }
  override fun onLowMemory(){super.onLowMemory();mapView.onLowMemory()}
  override fun onDestroy(){searchJob?.cancel();roadRefreshJob?.cancel();if(::offlineRouter.isInitialized)offlineRouter.close();locationManager.release();routeSimulation.release();voice.release();mapView.onDestroy();super.onDestroy()}
  override fun onSaveInstanceState(outState:Bundle){super.onSaveInstanceState(outState);mapView.onSaveInstanceState(outState)}
