@@ -345,6 +345,14 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         return best
     }
 
+    @Synchronized
+    fun roadNameForEdge(edgeIndex: Int): String {
+        val data = mapped ?: return ""
+        if (edgeIndex !in 0 until edgeCount) return ""
+        val nameIndex = data.getInt(edgesOffset.toInt() + edgeIndex * 16 + 10)
+        return names.getOrNull(nameIndex).orEmpty()
+    }
+
     private fun nearest(data: ByteBuffer, latitude: Double, longitude: Double): Candidate {
         require(latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0) { "Неверные координаты" }
         val y = floor((latitude + 90.0) * 100.0).toInt().coerceIn(0, 18_000)
