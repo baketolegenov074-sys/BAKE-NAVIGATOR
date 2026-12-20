@@ -535,9 +535,11 @@ class MainActivity : AppCompatActivity() {
    val roadBearing=localRoadMatch?.bearing?:roadMatch?.bearing
    val travelBearing=if(loc.hasSpeed()&&loc.speed>=2.5f&&loc.hasBearing())loc.bearing.toDouble() else null
     val routeMatch=if(navigating&&!routeSimulation.isSimulationActive)mapEngine.snapToRouteMatch(routePoints,p,travelBearing) else null
-   val snappedDisplayPosition=if(navigating&&!routeSimulation.isSimulationActive)routeMatch?.position?:mapEngine.snapToRoute(routePoints,p)?:roadPosition else roadPosition
-   val snappedBearing=if(navigating&&!routeSimulation.isSimulationActive)routeMatch?.bearing?:roadBearing else roadBearing
-   mapEngine.updateRealLocation(loc,snappedDisplayPosition,snappedBearing)
+   val fallbackRouteMatch=if(navigating&&!routeSimulation.isSimulationActive&&routeMatch==null)mapEngine.snapToRouteMatch(routePoints,p) else null
+   val activeRouteMatch=routeMatch?:fallbackRouteMatch
+   val snappedDisplayPosition=if(navigating&&!routeSimulation.isSimulationActive)activeRouteMatch?.position?:roadPosition else roadPosition
+   val snappedBearing=if(navigating&&!routeSimulation.isSimulationActive)activeRouteMatch?.bearing?:roadBearing else roadBearing
+   mapEngine.updateRealLocation(loc,snappedDisplayPosition,snappedBearing,snapImmediately=navigating&&!routeSimulation.isSimulationActive)
    val now=System.currentTimeMillis()
    if(localRoadMatch==null&&now-lastRoadRefreshRequestedAt>=10_000L&&roadRefreshJob?.isActive!=true){
     lastRoadRefreshRequestedAt=now
@@ -559,7 +561,7 @@ class MainActivity : AppCompatActivity() {
    if(!simulationActive)current=p
    if(!simulationActive)pendingDestination?.let{pending->val name=pendingDestinationRoadName;pendingDestination=null;pendingDestinationRoadName=null;requestRoute(pending,name)}
    if(activeNavigation){
-    mapEngine.setRouteAhead(routePoints,snappedDisplayPosition)
+    activeRouteMatch?.let{mapEngine.setRouteAhead(routePoints,it.position,it.segmentIndex)}
     maybeReroute(loc,p)
     updateVoiceGuidance(p)
     val b=if(loc.hasBearing())loc.bearing.toDouble()else mapEngine.map?.cameraPosition?.bearing?:0.0
