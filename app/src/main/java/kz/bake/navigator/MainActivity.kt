@@ -283,7 +283,9 @@ class MainActivity : AppCompatActivity() {
  }
  private fun applyRoute(index:Int,keepNavigation:Boolean){
   val result=alternatives.getOrNull(index)?:return
-  selectedRouteIndex=index;routePoints=result.points;activeSteps=result.steps
+  selectedRouteIndex=index
+  routePoints=if(keepNavigation)prependCurrentRoadPosition(result.points) else result.points
+  activeSteps=result.steps
   nextStepIndex=if(activeSteps.firstOrNull()?.maneuverType=="depart")1 else 0
   announcedStepIndex=-1;arrivalApproachAnnounced=false;offRouteFixes=0
   mapEngine.setRoute(routePoints)
@@ -292,6 +294,22 @@ class MainActivity : AppCompatActivity() {
   routeCard.visibility=View.VISIBLE
   if(!keepNavigation){navigating=false;routeSimulation.stopSimulation();restoreRealGpsPosition();goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50))}
   else{navigating=true;goButton.text="ЗАВЕРШИТЬ";goButton.setBackgroundColor(Color.rgb(239,124,0))}
+ }
+ private fun prependCurrentRoadPosition(points:List<Point>):List<Point>{
+  if(points.size<2)return points
+  val loc=currentLocation?:return points
+  val road=if(offlineRouter.isReady())offlineRouter.snapToRoad(loc.latitude,loc.longitude) else null
+  val start=road?.let{LatLng(it.latitude,it.longitude)}
+    ?:realGpsLatLng?:return points
+  val first=points.first()
+  val gap=FloatArray(1)
+  Location.distanceBetween(start.latitude,start.longitude,first.latitude(),first.longitude(),gap)
+  // Add a short, stable connector only when the route graph begins nearby.
+  if(gap[0]>120f||gap[0]<2f)return points
+  return buildList(points.size+1){
+   add(Point.fromLngLat(start.longitude,start.latitude))
+   addAll(points)
+  }
  }
  private fun renderRouteOptions(){
   routeOptionsView.removeAllViews()
