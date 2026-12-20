@@ -106,6 +106,18 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   routeAheadSegment=0;lastRouteAheadAt=0L;lastRouteAheadPosition=null
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
  }
+ fun setAlternativeRoutes(routes:List<List<Point>>,selectedIndex:Int){
+  map?.getStyle{s->
+   val alternatives=routes.filterIndexed{index,_->index!=selectedIndex}.take(2)
+   val ids=listOf("route-alt-source-1","route-alt-source-2")
+   for(i in ids.indices){
+    val source=s.getSourceAs<GeoJsonSource>(ids[i])?:continue
+    val points=alternatives.getOrNull(i)
+    if(points==null||points.size<2)source.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+    else source.setGeoJson(LineString.fromLngLats(points))
+   }
+  }
+ }
  data class RouteMatch(val position:LatLng,val bearing:Double)
  fun snapToRoute(points:List<Point>,position:LatLng):LatLng? = snapToRouteMatch(points,position)?.position
  fun snapToRouteMatch(points:List<Point>,position:LatLng,travelBearing:Double?=null):RouteMatch?{
@@ -194,6 +206,9 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   withContext(Dispatchers.Main){image.setImageBitmap(bitmap)}
  }catch(_:Exception){}}}
  private fun addLayers(s:Style){
+  s.addSource(GeoJsonSource("route-alt-source-1"));s.addSource(GeoJsonSource("route-alt-source-2"))
+  s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#8E44AD")),lineWidth(8f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(LineLayer("route-alt-layer-2","route-alt-source-2").withProperties(lineColor(Color.parseColor("#64B5F6")),lineWidth(8f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(12f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("gps-position-source"))
