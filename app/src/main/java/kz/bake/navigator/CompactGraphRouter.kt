@@ -1,0 +1,220 @@
+package kz.bake.navigator
+
+import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import java.io.File
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.util.PriorityQueue
+import kotlin.math.*
+
+/**
+ * Memory-mapped reader for BAKEIDX1. The 505 MB Kazakhstan graph stays on disk;
+ * only the active route search is held in ordinary memory.
+ */
+class CompactGraphRouter(private val context: Context) : AutoCloseable {
+    data class Route(
+        val coordinates: List<Pair<Double, Double>>,
+        val distanceMeters: Long,
+        val durationSeconds: Long,
+        val roadNames: List<String>
+    )
+    private data class Candidate(val index: Int, val distance: Double)
+    private data class QueueItem(val node: Int, val cost: Long, val estimate: Long)
+    private var channel: FileChannel? = null
+    private var mapped: ByteBuffer? = null
+    private var nodeCount = 0
+    private var edgeCount = 0
+    private var nameCount = 0
+    private var spatialCount = 0
+    private var nodesOffset = 40L
+    private var edgesOffset = 0L
+    private var spatialOffset = 0L
+    private var names: List<String> = emptyList()
+
+    @Synchronized
+    fun open(uri: Uri) {
+        close()
+        val target = File(context.filesDir, "kazakhstan.bri")
+        context.contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "Не удалось открыть файл графа" }
+            target.outputStream().use { output -> input.copyTo(output, 1024 * 1024) }
+        }
+        openFile(target)
+    }
+
+    @Synchronized
+    fun openBundledFile(file: File) = openFile(file)
+
+    private fun openFile(file: File) {
+        require(file.isFile && file.length() in 41..Int.MAX_VALUE.toLong()) { "Неверный размер файла графа" }
+        val ch = FileInputStream(file).channel
+        val data = ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size()).order(ByteOrder.LITTLE_ENDIAN)
+        require(String(ByteArray(8) { data.get(it) }) == "BAKEIDX1") { "Неверный формат графа BAKE" }
+        require(data.getInt(8) == 1) { "Версия графа не поддерживается" }
+        nodeCount = data.getLong(12).toInt()
+        edgeCount = data.getLong(20).toInt()
+        nameCount = data.getInt(28)
+        spatialCount = data.getLong(32).toInt()
+        require(nodeCount > 0 && edgeCount > 0 && nameCount > 0 && spatialCount == nodeCount) { "Повреждённый заголовок графа" }
+        edgesOffset = nodesOffset + nodeCount.toLong() * 40L
+        var cursor = edgesOffset + edgeCount.toLong() * 16L
+        val parsedNames = ArrayList<String>(nameCount)
+        repeat(nameCount) {
+            require(cursor + 2 <= ch.size()) { "Повреждённый список названий дорог" }
+            val length = data.getShort(cursor.toInt()).toInt() and 0xffff
+            cursor += 2
+            require(cursor + length <= ch.size()) { "Повреждённое название дороги" }
+            val bytes = ByteArray(length)
+            val view = data.duplicate()
+            view.position(cursor.toInt())
+            view.get(bytes)
+            parsedNames.add(String(bytes, Charsets.UTF_8))
+            cursor += length
+        }
+        spatialOffset = cursor
+        require(spatialOffset + spatialCount.toLong() * 16L <= ch.size()) { "Неполный индекс координат" }
+        names = parsedNames
+        channel = ch
+        mapped = data
+    }
+
+    @Synchronized
+    fun isReady(): Boolean = mapped != null
+
+    fun calculate(startLat: Double, startLon: Double, endLat: Double, endLon: Double): Route {
+        val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
+        val start = nearest(data, startLat, startLon)
+        val end = nearest(data, endLat, endLon)
+        require(start.index != end.index) { "Начало и финиш находятся слишком близко" }
+
+        val distances = HashMap<Int, Long>(65_536)
+        val previous = HashMap<Int, Int>(65_536)
+        val previousEdge = HashMap<Int, Int>(65_536)
+        val queue = PriorityQueue<QueueItem>(compareBy<QueueItem> { it.estimate }.thenBy { it.cost })
+        distances[start.index] = 0L
+        queue.add(QueueItem(start.index, 0L, heuristic(data, start.index, end.index)))
+        var reached = false
+        var visited = 0
+        while (queue.isNotEmpty()) {
+            val current = queue.poll()
+            if (distances[current.node] != current.cost) continue
+            if (current.node == end.index) { reached = true; break }
+            if (++visited > 2_000_000) error("Поиск маршрута превысил безопасный лимит")
+            val nodeBase = nodesOffset.toInt() + current.node * 40
+            val first = data.getLong(nodeBase + 24).toInt()
+            val count = data.getInt(nodeBase + 32)
+            for (j in 0 until count) {
+                val edgeIndex = first + j
+                val edgeBase = edgesOffset.toInt() + edgeIndex * 16
+                val next = data.getInt(edgeBase)
+                val distance = data.getInt(edgeBase + 4).toLong() and 0xffffffffL
+                val speed = data.getShort(edgeBase + 8).toInt() and 0xffff
+                if (speed == 0) continue
+                val nextCost = current.cost + distance
+                if (nextCost < (distances[next] ?: Long.MAX_VALUE)) {
+                    distances[next] = nextCost
+                    previous[next] = current.node
+                    previousEdge[next] = edgeIndex
+                    queue.add(QueueItem(next, nextCost, nextCost + heuristic(data, next, end.index)))
+                }
+            }
+        }
+        check(reached) { "Маршрут по локальному графу не найден" }
+        val routeNodes = ArrayList<Int>()
+        val routeEdges = ArrayList<Int>()
+        var cursor = end.index
+        routeNodes.add(cursor)
+        while (cursor != start.index) {
+            routeEdges.add(previousEdge[cursor] ?: error("Ошибка восстановления маршрута"))
+            cursor = previous[cursor] ?: error("Неполный маршрут")
+            routeNodes.add(cursor)
+        }
+        routeNodes.reverse()
+        routeEdges.reverse()
+        val coordinates = ArrayList<Pair<Double, Double>>(routeNodes.size)
+        for (index in routeNodes) {
+            val base = nodesOffset.toInt() + index * 40
+            coordinates.add(data.getDouble(base + 8) to data.getDouble(base + 16))
+        }
+        var duration = 0L
+        val roadNames = ArrayList<String>()
+        for (edgeIndex in routeEdges) {
+            val base = edgesOffset.toInt() + edgeIndex * 16
+            val distance = data.getInt(base + 4).toLong() and 0xffffffffL
+            val speed = (data.getShort(base + 8).toInt() and 0xffff).coerceAtLeast(1)
+            duration += ceil(distance * 3.6 / speed).toLong()
+            val nameIndex = data.getInt(base + 10)
+            val roadName = names.getOrNull(nameIndex).orEmpty()
+            if (roadName.isNotBlank() && roadNames.lastOrNull() != roadName) roadNames.add(roadName)
+        }
+        return Route(coordinates, routeEdges.sumOf { edgeIndex ->
+            data.getInt(edgesOffset.toInt() + edgeIndex * 16 + 4).toLong() and 0xffffffffL
+        }, duration, roadNames)
+    }
+
+    private fun nearest(data: ByteBuffer, latitude: Double, longitude: Double): Candidate {
+        require(latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0) { "Неверные координаты" }
+        val y = floor((latitude + 90.0) * 100.0).toInt().coerceIn(0, 18_000)
+        val x = floor((longitude + 180.0) * 100.0).toInt().coerceIn(0, 36_000)
+        var best = Candidate(-1, Double.MAX_VALUE)
+        // Search a 25 × 25 cell window (about 25 km north/south).
+        for (dy in -12..12) for (dx in -12..12) {
+            val cy = y + dy
+            val cx = x + dx
+            if (cy !in 0..18_000 || cx !in 0..36_000) continue
+            val key = cy.toLong() * 36_001L + cx
+            var lo = 0
+            var hi = spatialCount
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                val value = data.getLong(spatialOffset.toInt() + mid * 16)
+                if (value < key) lo = mid + 1 else hi = mid
+            }
+            var i = lo
+            while (i < spatialCount) {
+                val base = spatialOffset.toInt() + i * 16
+                if (data.getLong(base) != key) break
+                val index = data.getInt(base + 8)
+                val nodeBase = nodesOffset.toInt() + index * 40
+                val lat = data.getDouble(nodeBase + 8)
+                val lon = data.getDouble(nodeBase + 16)
+                val d = haversine(latitude, longitude, lat, lon)
+                if (d < best.distance) best = Candidate(index, d)
+                i++
+            }
+        }
+        check(best.index >= 0 && best.distance <= 25_000.0) { "Рядом с точкой не найдена дорога в графе" }
+        return best
+    }
+
+    private fun heuristic(data: ByteBuffer, a: Int, b: Int): Long {
+        val aa = nodesOffset.toInt() + a * 40
+        val bb = nodesOffset.toInt() + b * 40
+        return haversine(data.getDouble(aa + 8), data.getDouble(aa + 16), data.getDouble(bb + 8), data.getDouble(bb + 16)).toLong()
+    }
+
+    private fun haversine(aLat: Double, aLon: Double, bLat: Double, bLon: Double): Double {
+        val p1 = Math.toRadians(aLat)
+        val p2 = Math.toRadians(bLat)
+        val dp = p2 - p1
+        val dl = Math.toRadians(bLon - aLon)
+        val a = sin(dp / 2).pow(2) + cos(p1) * cos(p2) * sin(dl / 2).pow(2)
+        return 6_371_000.0 * 2.0 * asin(sqrt(a.coerceIn(0.0, 1.0)))
+    }
+
+    @Synchronized
+    override fun close() {
+        mapped = null
+        channel?.close()
+        channel = null
+        names = emptyList()
+        nodeCount = 0
+        edgeCount = 0
+        nameCount = 0
+        spatialCount = 0
+    }
+}
