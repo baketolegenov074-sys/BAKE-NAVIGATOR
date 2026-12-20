@@ -1,5 +1,7 @@
 package kz.bake.navigator
 import android.content.Context
+import android.animation.ValueAnimator
+import android.view.animation.LinearInterpolator
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -36,6 +38,9 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   fun initializeSdk(context:Context){MapLibre.getInstance(context)}
  }
  var map:MapLibreMap?=null;private set
+ private var markerAnimator:ValueAnimator?=null
+ private var displayedMarker:LatLng?=null
+ private var displayedBearing=0.0
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onReady:()->Unit){
@@ -48,14 +53,43 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   }
  }
  fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null){
-  // Display may be road-snapped; all navigation calculations keep the raw GPS fix.
-  val position=displayPosition?:LatLng(location.latitude,location.longitude)
-  val point=Point.fromLngLat(position.longitude,position.latitude)
-  val feature=Feature.fromGeometry(point)
-  feature.addNumberProperty("bearing",if(location.hasBearing())location.bearing.toDouble() else 0.0)
-  map?.getStyle { style ->
-   style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(feature)
+  // Smooth only the visual marker; raw GPS remains unchanged for navigation calculations.
+  val target=displayPosition?:LatLng(location.latitude,location.longitude)
+  val targetBearing=if(location.hasBearing())location.bearing.toDouble() else displayedBearing
+  val from=displayedMarker
+  markerAnimator?.cancel()
+  if(from==null){
+   displayedMarker=target
+   displayedBearing=targetBearing
+   renderGpsMarker(target,targetBearing)
+   return
   }
+  val startBearing=displayedBearing
+  val bearingDelta=((targetBearing-startBearing+540.0)%360.0)-180.0
+  val distance=FloatArray(1)
+  android.location.Location.distanceBetween(from.latitude,from.longitude,target.latitude,target.longitude,distance)
+  val duration=(220L+(distance[0]*18L).toLong()).coerceIn(220L,650L)
+  markerAnimator=ValueAnimator.ofFloat(0f,1f).apply{
+   this.duration=duration
+   interpolator=LinearInterpolator()
+   addUpdateListener{anim->
+    val t=anim.animatedValue as Float
+    val point=LatLng(
+     from.latitude+(target.latitude-from.latitude)*t,
+     from.longitude+(target.longitude-from.longitude)*t
+    )
+    val bearing=(startBearing+bearingDelta*t+360.0)%360.0
+    displayedMarker=point
+    displayedBearing=bearing
+    renderGpsMarker(point,bearing)
+   }
+   start()
+  }
+ }
+ private fun renderGpsMarker(position:LatLng,bearing:Double){
+  val feature=Feature.fromGeometry(Point.fromLngLat(position.longitude,position.latitude))
+  feature.addNumberProperty("bearing",bearing)
+  map?.getStyle{style->style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(feature)}
  }
  fun setSimulationMarker(point:LatLng){
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(point.longitude,point.latitude)))}
@@ -64,6 +98,41 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))}
  }
  fun setRoute(points:List<Point>){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}}
+ fun setRouteAhead(points:List<Point>,position:LatLng){
+  if(points.size<2)return
+  val latScale=111320.0
+  val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
+  var bestDistance=Double.MAX_VALUE
+  var bestIndex=0
+  var bestT=0.0
+  var bestPoint:Point?=null
+  for(i in 0 until points.lastIndex){
+   val a=points[i];val b=points[i+1]
+   val ax=(a.latitude()-position.latitude)*latScale
+   val ay=(a.longitude()-position.longitude)*lonScale
+   val bx=(b.latitude()-position.latitude)*latScale
+   val by=(b.longitude()-position.longitude)*lonScale
+   val dx=bx-ax;val dy=by-ay
+   val length=dx*dx+dy*dy
+   if(length<0.001)continue
+   val t=(-(ax*dx+ay*dy)/length).coerceIn(0.0,1.0)
+   val px=ax+t*dx;val py=ay+t*dy
+   val distance=px*px+py*py
+   if(distance<bestDistance){
+    bestDistance=distance;bestIndex=i;bestT=t
+    bestPoint=Point.fromLngLat(
+     a.longitude()+(b.longitude()-a.longitude())*t,
+     a.latitude()+(b.latitude()-a.latitude())*t
+    )
+   }
+  }
+  val start=bestPoint?:return
+  val remaining=ArrayList<Point>()
+  remaining.add(start)
+  for(i in (bestIndex+1)..points.lastIndex)remaining.add(points[i])
+  if(remaining.size<2)remaining.add(points.last())
+  setRoute(remaining)
+ }
  fun setDestination(p:LatLng?){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("destination-source");if(p==null)src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(p.longitude,p.latitude)))}}
  fun cameraTo(p:LatLng,zoom:Double=14.5){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(0.0).build()),500)}
  fun follow(p:LatLng,bearing:Double){map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(17.0).tilt(50.0).bearing(bearing).build()),250)}
@@ -73,18 +142,18 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   withContext(Dispatchers.Main){image.setImageBitmap(bitmap)}
  }catch(_:Exception){}}}
  private fun addLayers(s:Style){
-  s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(7f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#22A447")),lineWidth(12f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("gps-position-source"))
-  val arrow=Bitmap.createBitmap(72,72,Bitmap.Config.ARGB_8888)
+  val arrow=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
   val canvas=Canvas(arrow)
   val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.parseColor("#1769D2");style=Paint.Style.FILL}
-  val outline=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.WHITE;style=Paint.Style.STROKE;strokeWidth=6f}
-  val arrowPath=Path().apply{moveTo(36f,5f);lineTo(62f,64f);lineTo(36f,51f);lineTo(10f,64f);close()}
+  val outline=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.WHITE;style=Paint.Style.STROKE;strokeWidth=7f}
+  val arrowPath=Path().apply{moveTo(48f,4f);lineTo(88f,88f);lineTo(48f,68f);lineTo(8f,88f);close()}
   canvas.drawPath(arrowPath,outline);canvas.drawPath(arrowPath,paint)
   s.addImage("bake-gps-direction",arrow)
   s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
-   iconImage("bake-gps-direction"),iconSize(0.72f),iconRotate(Expression.get("bearing")),
+   iconImage("bake-gps-direction"),iconSize(1.08f),iconRotate(Expression.get("bearing")),
    iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),iconAllowOverlap(true),iconIgnorePlacement(true)
   ))
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
