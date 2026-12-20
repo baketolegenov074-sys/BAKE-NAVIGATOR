@@ -128,7 +128,7 @@ class RouteAndSearchManager {
                 return d
             }
             fun parseLimit(raw: String): Int? {
-                val value = Regex("\\\\d+(?:\\\\.\\\\d+)?").find(raw.trim())?.value?.toDoubleOrNull() ?: return null
+                val value = Regex("\\d+(?:\\.\\d+)?").find(raw.trim())?.value?.toDoubleOrNull() ?: return null
                 return if (raw.contains("mph", true)) (value * 1.60934).toInt() else value.toInt()
             }
             for (i in 0 until elements.length()) {
