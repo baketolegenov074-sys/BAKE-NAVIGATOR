@@ -309,7 +309,7 @@ class MainActivity : AppCompatActivity() {
  private fun prependCurrentRoadPosition(points:List<Point>):List<Point>{
   if(points.size<2)return points
   val loc=currentLocation?:return points
-  val road=if(offlineRouter.isReady())offlineRouter.snapToRoad(loc.latitude,loc.longitude) else null
+  val road=if(offlineRouter.isReady())offlineRouter.snapToRoad(loc.latitude,loc.longitude,bearing=if(loc.hasBearing())loc.bearing else null,currentSpeedKmh=if(loc.hasSpeed())loc.speed*3.6f else 0f) else null
   val start=road?.let{LatLng(it.latitude,it.longitude)}
     ?:realGpsLatLng?:return points
   val first=points.first()
@@ -505,7 +505,7 @@ class MainActivity : AppCompatActivity() {
     mapEngine.cameraTo(p,16.0)
    }
    // Prefer the offline BAKE ROUTER road graph. Overpass is only a fallback when no graph is loaded.
-   val localRoadMatch=if(offlineRouter.isReady())offlineRouter.snapToRoad(loc.latitude,loc.longitude) else null
+   val localRoadMatch=if(offlineRouter.isReady())offlineRouter.snapToRoad(loc.latitude,loc.longitude,bearing=if(loc.hasBearing())loc.bearing else null,currentSpeedKmh=if(loc.hasSpeed())loc.speed*3.6f else 0f) else null
    val roadMatch=if(localRoadMatch==null)roadSnapEngine.snapMatch(loc) else null
    val roadPosition=localRoadMatch?.let{LatLng(it.latitude,it.longitude)}?:roadMatch?.position?:p
    val roadBearing=localRoadMatch?.bearing?:roadMatch?.bearing
@@ -522,7 +522,7 @@ class MainActivity : AppCompatActivity() {
      val latest=currentLocation
      if(latest!=null){
       val raw=LatLng(latest.latitude,latest.longitude)
-      val local=if(offlineRouter.isReady())offlineRouter.snapToRoad(latest.latitude,latest.longitude) else null
+      val local=if(offlineRouter.isReady())offlineRouter.snapToRoad(latest.latitude,latest.longitude,bearing=if(latest.hasBearing())latest.bearing else null,currentSpeedKmh=if(latest.hasSpeed())latest.speed*3.6f else 0f) else null
       val refreshed=if(local==null)roadSnapEngine.snapMatch(latest) else null
       val display=local?.let{LatLng(it.latitude,it.longitude)}?:refreshed?.position?:raw
       mapEngine.updateRealLocation(latest,display,local?.bearing?:refreshed?.bearing)
