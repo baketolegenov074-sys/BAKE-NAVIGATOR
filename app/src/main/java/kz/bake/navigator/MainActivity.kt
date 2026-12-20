@@ -78,7 +78,7 @@ class MainActivity : AppCompatActivity() {
  private var lastRerouteAt=0L
  private var destination:LatLng?=null
  private var voiceLanguage="kk"
- private var speedLimitKmh:Int=60
+ private val speedLimitKmh:Int=60
  private var lastSpeedLimitLookupAt=0L
  private var lastOverspeedAnnouncementAt=0L
  private var current=LatLng(42.3417,69.5901)
@@ -491,7 +491,6 @@ class MainActivity : AppCompatActivity() {
     val b=if(loc.hasBearing())loc.bearing.toDouble()else mapEngine.map?.cameraPosition?.bearing?:0.0
     mapEngine.follow(snappedDisplayPosition, snappedBearing?:b)
    }
-   refreshSpeedLimit(loc)
    val speed=if(loc.hasSpeed()&&loc.speed.isFinite())(loc.speed*3.6f).toInt().coerceAtLeast(0) else locationManager.speedKmh.coerceAtLeast(0f).toInt()
    val limit=speedLimitKmh
    speedText.text=speed.toString()
