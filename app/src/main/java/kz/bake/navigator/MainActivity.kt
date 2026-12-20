@@ -205,38 +205,38 @@ class MainActivity : AppCompatActivity() {
     alternatives=found;selectedRouteIndex=0;applyRoute(0,false)
     voice.speakEvent(38,"Маршрут построен");mapEngine.cameraTo(end,14.5)
     searchPanel.visibility=View.GONE;showSearchButton.visibility=View.VISIBLE
-    setStatus(if(found.size>1)"Доступно маршрутов: ${found.size}" else "Маршрут построен")
+    setStatus("BAKE ROUTER: локальный маршрут построен")
    }catch(e:Exception){setStatus("Ошибка маршрута: ${e.message?:"нет ответа"}");Toast.makeText(this@MainActivity,lastStatus,Toast.LENGTH_LONG).show()}
    finally{loadingRoute=false}
   }
  }
  private fun buildRoutesWithOfflineFirst(start:LatLng,end:LatLng):List<RouteAndSearchManager.RouteResult>{
-  if(!offlineRouter.isReady())return routes.buildRoutes(start,end)
-  return try{
-   val local=offlineRouter.calculate(start.latitude,start.longitude,end.latitude,end.longitude)
-   val points=local.coordinates.map{Point.fromLngLat(it.second,it.first)}
-   if(points.size<2)error("Локальный маршрут слишком короткий")
-   val steps=ArrayList<RouteAndSearchManager.NavigationStep>()
-   val first=local.coordinates.first()
-   val last=local.coordinates.last()
-   steps.add(RouteAndSearchManager.NavigationStep("Начинайте движение","Қозғалысты бастаңыз",first.first,first.second,0.0,"depart","", -1))
-   for(i in 1 until local.coordinates.size-1){
-    val a=local.coordinates[i-1];val b=local.coordinates[i];val c=local.coordinates[i+1]
-    val before=bearing(a.first,a.second,b.first,b.second)
-    val after=bearing(b.first,b.second,c.first,c.second)
-    val delta=(after-before+540.0)%360.0-180.0
-    if(kotlin.math.abs(delta)>=38.0){
-     val modifier=if(delta>0)"right" else "left"
-     val ru=if(modifier=="right")"Поверните направо" else "Поверните налево"
-     val kk=if(modifier=="right")"Оңға бұрылыңыз" else "Солға бұрылыңыз"
-     steps.add(RouteAndSearchManager.NavigationStep(ru,kk,b.first,b.second,0.0,"turn",modifier,-1))
-    }
-   }
-   steps.add(RouteAndSearchManager.NavigationStep("Вы прибыли в пункт назначения","Межелі жерге жеттіңіз",last.first,last.second,0.0,"arrive","",-1))
-   listOf(RouteAndSearchManager.RouteResult(points,local.distanceMeters.toDouble(),local.durationSeconds.toDouble(),steps))
-  }catch(_:Exception){
-   routes.buildRoutes(start,end)
+  if(!offlineRouter.isReady())error("BAKE ROUTER: граф Казахстана не загружен. OSRM отключён.")
+  val local=try{
+   offlineRouter.calculate(start.latitude,start.longitude,end.latitude,end.longitude)
+  }catch(e:Exception){
+   throw IllegalStateException("BAKE ROUTER не смог построить маршрут: ${e.message?: "ошибка локального графа"}. OSRM отключён.",e)
   }
+  val points=local.coordinates.map{Point.fromLngLat(it.second,it.first)}
+  if(points.size<2)error("BAKE ROUTER: локальный маршрут слишком короткий. OSRM отключён.")
+  val steps=ArrayList<RouteAndSearchManager.NavigationStep>()
+  val first=local.coordinates.first()
+  val last=local.coordinates.last()
+  steps.add(RouteAndSearchManager.NavigationStep("Начинайте движение","Қозғалысты бастаңыз",first.first,first.second,0.0,"depart","", -1))
+  for(i in 1 until local.coordinates.size-1){
+   val a=local.coordinates[i-1];val b=local.coordinates[i];val c=local.coordinates[i+1]
+   val before=bearing(a.first,a.second,b.first,b.second)
+   val after=bearing(b.first,b.second,c.first,c.second)
+   val delta=(after-before+540.0)%360.0-180.0
+   if(kotlin.math.abs(delta)>=38.0){
+    val modifier=if(delta>0)"right" else "left"
+    val ru=if(modifier=="right")"Поверните направо" else "Поверните налево"
+    val kk=if(modifier=="right")"Оңға бұрылыңыз" else "Солға бұрылыңыз"
+    steps.add(RouteAndSearchManager.NavigationStep(ru,kk,b.first,b.second,0.0,"turn",modifier,-1))
+   }
+  }
+  steps.add(RouteAndSearchManager.NavigationStep("Вы прибыли в пункт назначения","Межелі жерге жеттіңіз",last.first,last.second,0.0,"arrive","",-1))
+  return listOf(RouteAndSearchManager.RouteResult(points,local.distanceMeters.toDouble(),local.durationSeconds.toDouble(),steps))
  }
  private fun bearing(lat1:Double,lon1:Double,lat2:Double,lon2:Double):Double{
   val p1=Math.toRadians(lat1);val p2=Math.toRadians(lat2);val dl=Math.toRadians(lon2-lon1)
