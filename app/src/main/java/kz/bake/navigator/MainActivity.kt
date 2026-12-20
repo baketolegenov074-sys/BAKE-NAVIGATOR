@@ -311,11 +311,11 @@ class MainActivity : AppCompatActivity() {
  private fun maybeReroute(location:Location,point:LatLng){
   val end=destination?:return
   if(!navigating||loadingRoute||routePoints.size<2)return
-  if(location.accuracy>20f){offRouteFixes=0;return}
+  if(location.accuracy>15f){offRouteFixes=0;return}
   val deviation=routeSimulation.distanceToRouteMeters(point,routePoints)
-  if(deviation>40.0)offRouteFixes++ else{offRouteFixes=0;return}
+  if(deviation>15.0)offRouteFixes++ else{offRouteFixes=0;return}
   val now=System.currentTimeMillis()
-  if(offRouteFixes<3||now-lastRerouteAt<15000L)return
+  if(offRouteFixes<2||now-lastRerouteAt<5000L)return
   offRouteFixes=0;lastRerouteAt=now;loadingRoute=true;voice.speakClips(41,39)
   setStatus("Отклонение от маршрута: ${deviation.toInt()} м. Перестраиваем…")
   lifecycleScope.launch{
