@@ -369,8 +369,8 @@ class MainActivity : AppCompatActivity() {
   var bestSpeed:Int?=null
   for(i in 0 until minOf(activeRouteSpeedPoints.size-1,activeRouteSegmentSpeedsKmh.size)){
    val a=activeRouteSpeedPoints[i];val b=activeRouteSpeedPoints[i+1]
-   val ax=(a.latitude()-lat)*scaleY;val ay=(a.longitude()-lon)*scaleX
-   val bx=(b.latitude()-lat)*scaleY;val by=(b.longitude()-lon)*scaleX
+   val ax=(a.longitude()-lon)*scaleX;val ay=(a.latitude()-lat)*scaleY
+   val bx=(b.longitude()-lon)*scaleX;val by=(b.latitude()-lat)*scaleY
    val dx=bx-ax;val dy=by-ay;val denominator=dx*dx+dy*dy
    val t=if(denominator<=0.0001)0.0 else (-(ax*dx+ay*dy)/denominator).coerceIn(0.0,1.0)
    val distance=kotlin.math.hypot(ax+t*dx,ay+t*dy)
