@@ -707,6 +707,6 @@ class MainActivity : AppCompatActivity() {
   super.onStop();mapView.onStop()
  }
  override fun onLowMemory(){super.onLowMemory();mapView.onLowMemory()}
- override fun onDestroy(){searchJob?.cancel();roadRefreshJob?.cancel();if(::offlineRouter.isInitialized)offlineRouter.close();locationManager.release();routeSimulation.release();voice.release();mapView.onDestroy();super.onDestroy()}
+ override fun onDestroy(){routeMagnet.cancelAnimation();searchJob?.cancel();roadRefreshJob?.cancel();if(::offlineRouter.isInitialized)offlineRouter.close();locationManager.release();routeSimulation.release();voice.release();mapView.onDestroy();super.onDestroy()}
  override fun onSaveInstanceState(outState:Bundle){super.onSaveInstanceState(outState);mapView.onSaveInstanceState(outState)}
 }
