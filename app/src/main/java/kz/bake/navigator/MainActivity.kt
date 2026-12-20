@@ -515,7 +515,7 @@ class MainActivity : AppCompatActivity() {
   val density=resources.displayMetrics.density
   val indicators=findViewById<LinearLayout>(R.id.speedIndicators)
   (indicators.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let{params->
-   params.topMargin=((if(active)64 else 78)*density).toInt()
+   params.topMargin=(78*density).toInt()
    indicators.layoutParams=params
   }
   // Keep the speed indicators in their natural layout; spacing is controlled by XML.
@@ -524,24 +524,25 @@ class MainActivity : AppCompatActivity() {
   val controls=findViewById<LinearLayout>(R.id.mapControls)
   controls.translationY=0f
   controls.layoutParams=controls.layoutParams.apply{width=((if(active)40 else 48)*density).toInt()}
-  val inset=(if(active)1 else 3)*density.toInt()
+  val inset=(3*density).toInt()
   controls.setPadding(inset,inset,inset,inset)
   listOf(R.id.btnZoomIn,R.id.btnZoomOut).forEach{id->
    findViewById<Button>(id).apply{
-    val size=((if(active)34 else 42)*density).toInt()
+    val size=(42*density).toInt()
     layoutParams=layoutParams.apply{width=size;height=size}
    }
   }
   listOf(R.id.btnMyLocation,R.id.btnVoiceLanguage).forEach{id->
    findViewById<Button>(id).apply{
-    val size=((if(active)38 else 48)*density).toInt()
+    val size=(48*density).toInt()
     layoutParams=layoutParams.apply{width=size;height=size}
     (layoutParams as? LinearLayout.LayoutParams)?.let{params->
-     params.topMargin=(if(active)1 else 10)*density.toInt()
+     params.topMargin=(10*density).toInt()
      layoutParams=params
     }
    }
   }
+  debugText.visibility=if(active)View.GONE else View.VISIBLE
   updateMapActionStackPosition()
  }
  private fun updateMapActionStackPosition(){
@@ -553,7 +554,7 @@ class MainActivity : AppCompatActivity() {
     val indicators=findViewById<View>(R.id.speedIndicators)
     params.gravity=android.view.Gravity.TOP or android.view.Gravity.END
     // Keep the right-side controls in one compact vertical column below the speed indicators.
-    params.topMargin=indicators.top+indicators.height+(1*density).toInt()
+    params.topMargin=indicators.top+indicators.height+(8*density).toInt()
     params.bottomMargin=0
    }else{
     params.gravity=android.view.Gravity.BOTTOM or android.view.Gravity.END
