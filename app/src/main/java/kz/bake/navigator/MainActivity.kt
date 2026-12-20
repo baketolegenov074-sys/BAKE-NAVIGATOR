@@ -488,6 +488,7 @@ class MainActivity : AppCompatActivity() {
   if(routePoints.isEmpty())return
   mapEngine.setAlternativeRoutes(alternatives.map{it.points},selectedRouteIndex)
   routePoints=prependCurrentRoadPosition(routePoints)
+  routeMagnet.reset(current,currentLocation?.bearing?.toDouble())
   mapEngine.setRoute(routePoints)
   navigating=true
   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -505,7 +506,7 @@ class MainActivity : AppCompatActivity() {
   mapEngine.follow(current,currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0);setStatus("Ведение маршрута включено")
  }
  private fun stopNavigation(){
-  navigating=false;window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation()
+  navigating=false;routeMagnet.reset(realGpsLatLng?:current,currentLocation?.bearing?.toDouble());window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation()
   if(hasLocationPermission())startGps()
   goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));applyNavigationControlLayout(false);restoreRealGpsPosition();setStatus("Ведение остановлено; маршрут сохранён")
  }
@@ -557,10 +558,18 @@ class MainActivity : AppCompatActivity() {
    val travelBearing=if(loc.hasSpeed()&&loc.speed>=2.5f&&loc.hasBearing())loc.bearing.toDouble() else null
     val activeNavigationSnap=navigating&&!routeSimulation.isSimulationActive
     // Lock the marker to the active route while raw GPS is within 25 metres.
-    val activeRouteMatch=if(activeNavigationSnap)routeMagnet.snap(routePoints,p,travelBearing) else null
+    val speedKmh=if(loc.hasSpeed())loc.speed.toDouble()*3.6 else 0.0
+    val activeRouteMatch=if(activeNavigationSnap)routeMagnet.snap(routePoints,p,travelBearing,speedKmh) else null
     val snappedDisplayPosition=if(activeNavigationSnap)activeRouteMatch?.position?:p else roadPosition
     val snappedBearing=if(activeNavigationSnap)activeRouteMatch?.bearing?:travelBearing else roadBearing
-    mapEngine.updateRealLocation(loc,snappedDisplayPosition,snappedBearing,snapImmediately=navigating&&!routeSimulation.isSimulationActive)
+    if(activeNavigationSnap){
+     routeMagnet.animateTo(snappedDisplayPosition,snappedBearing?:if(loc.hasBearing())loc.bearing.toDouble() else 0.0,speedKmh){position,angle->
+      mapEngine.updateRealLocation(loc,position,angle,snapImmediately=true)
+     }
+    }else{
+     routeMagnet.seed(roadPosition,roadBearing)
+     mapEngine.updateRealLocation(loc,roadPosition,roadBearing)
+    }
    val now=System.currentTimeMillis()
    if(localRoadMatch==null&&now-lastRoadRefreshRequestedAt>=10_000L&&roadRefreshJob?.isActive!=true){
     lastRoadRefreshRequestedAt=now
@@ -572,10 +581,11 @@ class MainActivity : AppCompatActivity() {
       val local=if(offlineRouter.isReady())offlineRouter.snapToRoad(latest.latitude,latest.longitude,bearing=if(latest.hasBearing())latest.bearing else null,currentSpeedKmh=if(latest.hasSpeed())latest.speed*3.6f else 0f) else null
       val refreshed=if(local==null)roadSnapEngine.snapMatch(latest) else null
       val activeNavigationSnap=navigating&&!routeSimulation.isSimulationActive
-       val refreshedRouteMatch=if(activeNavigationSnap)routeMagnet.snap(routePoints,raw,if(latest.hasBearing())latest.bearing.toDouble() else null) else null
+       val refreshedSpeedKmh=if(latest.hasSpeed())latest.speed.toDouble()*3.6 else 0.0
+       val refreshedRouteMatch=if(activeNavigationSnap)routeMagnet.snap(routePoints,raw,if(latest.hasBearing())latest.bearing.toDouble() else null,refreshedSpeedKmh) else null
        val display=if(activeNavigationSnap)refreshedRouteMatch?.position?:raw else local?.let{LatLng(it.latitude,it.longitude)}?:refreshed?.position?:raw
        val displayBearing=if(activeNavigationSnap)refreshedRouteMatch?.bearing?:if(latest.hasBearing())latest.bearing.toDouble() else null else local?.bearing?:refreshed?.bearing
-       mapEngine.updateRealLocation(latest,display,displayBearing,snapImmediately=navigating&&!routeSimulation.isSimulationActive)
+       if(!activeNavigationSnap)mapEngine.updateRealLocation(latest,display,displayBearing)
       if(navigating&&!routeSimulation.isSimulationActive)refreshedRouteMatch?.let{mapEngine.setRouteAhead(routePoints,it.position,it.segmentIndex)}
      }
     }
