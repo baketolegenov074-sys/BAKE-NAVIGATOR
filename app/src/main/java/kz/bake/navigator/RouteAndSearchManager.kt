@@ -107,7 +107,7 @@ class RouteAndSearchManager {
 
 
     fun fetchSpeedLimit(latitude: Double, longitude: Double): Int? = try {
-        val query = "[out:json][timeout:10];way(around:25,$latitude,$longitude)[\"highway\"][\"maxspeed\"];out geom;"
+        val query = "[out:json][timeout:10];way(around:80,$latitude,$longitude)[\"highway\"][\"maxspeed\"];out geom;"
         val body = "data=" + URLEncoder.encode(query, "UTF-8")
         http.newCall(
             Request.Builder()
@@ -147,7 +147,7 @@ class RouteAndSearchManager {
                     }
                 }
             }
-            if (nearestDistance <= 20.0) nearestLimit else null
+            if (nearestDistance <= 60.0) nearestLimit else null
         }
     } catch (_: Exception) { null }
 
