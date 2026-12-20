@@ -196,7 +196,7 @@ class IndependentGpsEngine(context: Context) {
 
     private companion object {
         const val NANOS_PER_SECOND = 1_000_000_000.0
-        const val MAX_ACCEPTED_ACCURACY_METERS = 35f
+        const val MAX_ACCEPTED_ACCURACY_METERS = 60f
         const val MAX_JUMP_CHECK_INTERVAL_SECONDS = 3.0
         const val MAX_PLAUSIBLE_SPEED_MPS = 40.0
         const val MIN_MOVEMENT_ALLOWANCE_METERS = 30.0
