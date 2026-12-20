@@ -359,8 +359,8 @@ class MainActivity : AppCompatActivity() {
   if(now-lastSpeedLimitLookupAt<15000L)return
   lastSpeedLimitLookupAt=now
   lifecycleScope.launch{
-   val limit=withContext(Dispatchers.IO){routes.fetchSpeedLimit(location.latitude,location.longitude)}
-   speedLimitKmh=limit
+   val limit=withContext(Dispatchers.IO){routes.fetchSpeedLimit(location.latitude,location.longitude,if(location.hasBearing())location.bearing else null)}
+   if(limit!=null)speedLimitKmh=limit
   }
  }
  private fun updateVoiceGuidance(point:LatLng){

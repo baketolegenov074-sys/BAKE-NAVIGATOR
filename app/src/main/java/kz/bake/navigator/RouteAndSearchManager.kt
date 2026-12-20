@@ -106,8 +106,8 @@ class RouteAndSearchManager {
     }
 
 
-    fun fetchSpeedLimit(latitude: Double, longitude: Double): Int? = try {
-        val query = "[out:json][timeout:10];way(around:80,$latitude,$longitude)[\"highway\"][\"maxspeed\"];out geom;"
+    fun fetchSpeedLimit(latitude: Double, longitude: Double, bearing: Float? = null): Int? = try {
+        val query = "[out:json][timeout:12];way(around:100,$latitude,$longitude)[\\"highway\\"][~\\"^maxspeed(:forward|:backward)?$\\"~\\".\\"];out geom;"
         val body = "data=" + URLEncoder.encode(query, "UTF-8")
         http.newCall(
             Request.Builder()
@@ -118,17 +118,27 @@ class RouteAndSearchManager {
         ).execute().use { response ->
             if (!response.isSuccessful) return null
             val elements = JSONObject(response.body?.string() ?: return null).optJSONArray("elements") ?: return null
-            var nearestDistance = Double.MAX_VALUE
-            var nearestLimit: Int? = null
             val scaleY = 111320.0
             val scaleX = scaleY * kotlin.math.cos(Math.toRadians(latitude))
+            var bestDistance = Double.MAX_VALUE
+            var bestLimit: Int? = null
+            var bestHeadingPenalty = Double.MAX_VALUE
+            fun angleDifference(a: Double, b: Double): Double {
+                val d = kotlin.math.abs((a - b + 540.0) % 360.0 - 180.0)
+                return d
+            }
+            fun parseLimit(raw: String): Int? {
+                val value = Regex("\\\\d+(?:\\\\.\\\\d+)?").find(raw.trim())?.value?.toDoubleOrNull() ?: return null
+                return if (raw.contains("mph", true)) (value * 1.60934).toInt() else value.toInt()
+            }
             for (i in 0 until elements.length()) {
                 val item = elements.optJSONObject(i) ?: continue
                 val tags = item.optJSONObject("tags") ?: continue
-                val rawLimit = tags.optString("maxspeed").trim()
-                val number = Regex("\\d+(?:\\.\\d+)?").find(rawLimit)?.value?.toDoubleOrNull() ?: continue
-                val limit = if (rawLimit.contains("mph", true)) (number * 1.60934).toInt() else number.toInt()
                 val geometry = item.optJSONArray("geometry") ?: continue
+                val normalLimit = parseLimit(tags.optString("maxspeed"))
+                val forwardLimit = parseLimit(tags.optString("maxspeed:forward"))
+                val backwardLimit = parseLimit(tags.optString("maxspeed:backward"))
+                if (normalLimit == null && forwardLimit == null && backwardLimit == null) continue
                 for (j in 0 until geometry.length() - 1) {
                     val a = geometry.optJSONObject(j) ?: continue
                     val b = geometry.optJSONObject(j + 1) ?: continue
@@ -141,13 +151,32 @@ class RouteAndSearchManager {
                     val denominator = dx * dx + dy * dy
                     val t = if (denominator == 0.0) 0.0 else (-(ax * dx + ay * dy) / denominator).coerceIn(0.0, 1.0)
                     val distance = kotlin.math.hypot(ax + t * dx, ay + t * dy)
-                    if (distance < nearestDistance) {
-                        nearestDistance = distance
-                        nearestLimit = limit
+                    if (distance > 100.0) continue
+                    val segmentBearing = (Math.toDegrees(kotlin.math.atan2(dx, dy)) + 360.0) % 360.0
+                    val heading = bearing?.takeIf { it.isFinite() && it >= 0f }?.toDouble()
+                    val forwardDifference = heading?.let { angleDifference(it, segmentBearing) } ?: 0.0
+                    val backwardDifference = heading?.let { angleDifference(it, (segmentBearing + 180.0) % 360.0) } ?: 0.0
+                    val directionalLimit = when {
+                        heading == null -> normalLimit ?: forwardLimit ?: backwardLimit
+                        forwardLimit != null && backwardLimit != null ->
+                            if (forwardDifference <= backwardDifference) forwardLimit else backwardLimit
+                        forwardLimit != null && forwardDifference <= 70.0 -> forwardLimit
+                        backwardLimit != null && backwardDifference <= 70.0 -> backwardLimit
+                        normalLimit != null -> normalLimit
+                        else -> null
+                    } ?: continue
+                    val headingPenalty = if (forwardLimit != null || backwardLimit != null) {
+                        minOf(forwardDifference, backwardDifference)
+                    } else 0.0
+                    if (distance < bestDistance - 2.0 ||
+                        (kotlin.math.abs(distance - bestDistance) <= 2.0 && headingPenalty < bestHeadingPenalty)) {
+                        bestDistance = distance
+                        bestHeadingPenalty = headingPenalty
+                        bestLimit = directionalLimit
                     }
                 }
             }
-            if (nearestDistance <= 60.0) nearestLimit else null
+            if (bestDistance <= 60.0) bestLimit else null
         }
     } catch (_: Exception) { null }
 
