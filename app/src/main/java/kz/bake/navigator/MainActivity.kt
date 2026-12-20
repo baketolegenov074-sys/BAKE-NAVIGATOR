@@ -335,7 +335,7 @@ class MainActivity : AppCompatActivity() {
      val modifier=if(delta>0)"right" else "left"
      val ru=if(modifier=="right")"Поверните направо" else "Поверните налево"
      val kk=if(modifier=="right")"Оңға бұрылыңыз" else "Солға бұрылыңыз"
-     steps.add(RouteAndSearchManager.NavigationStep(ru,kk,b.first,b.second,0.0,"turn",modifier,-1,offlineRouter.roadNameForEdge(local.edgeIndices.getOrNull(i-1)?:-1)))
+     steps.add(RouteAndSearchManager.NavigationStep(ru,kk,b.first,b.second,0.0,"turn",modifier,-1,offlineRouter.roadNameForEdge(local.edgeIndices.getOrNull(i)?:-1)))
     }
    }
    steps.add(RouteAndSearchManager.NavigationStep("Вы прибыли в пункт назначения","Межелі жерге жеттіңіз",last.first,last.second,0.0,"arrive","",-1))
