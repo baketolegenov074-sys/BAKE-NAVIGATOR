@@ -48,11 +48,14 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var lastFollowPosition:LatLng?=null
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
- fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onReady:()->Unit){
+ private var alternativeRouteIndices:List<Int> = emptyList()
+ private var alternativeRoutePoints:List<List<Point>> = emptyList()
+ fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onAlternativeRouteTap:(Int)->Unit,onReady:()->Unit){
   view.getMapAsync{m->
    map=m;m.cameraPosition=CameraPosition.Builder().target(LatLng(42.3417,69.5901)).zoom(14.5).build()
    m.uiSettings.isLogoEnabled=false;m.uiSettings.setAttributionMargins(0,0,12,8)
    m.addOnMapLongClickListener{p->onLongPress(p);true}
+   m.addOnMapClickListener{p->val index=alternativeRouteAt(p);if(index!=null){onAlternativeRouteTap(index);true}else false}
    m.addOnCameraIdleListener{loadOsmFeaturesIfNeeded()}
    m.setStyle(Style.Builder().fromUri(STYLE_URL)){s->addLayers(s);onReady()}
   }
@@ -107,16 +110,38 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
  }
  fun setAlternativeRoutes(routes:List<List<Point>>,selectedIndex:Int){
+  val alternatives=routes.mapIndexedNotNull{index,points->if(index==selectedIndex)null else index to points}.take(2)
+  alternativeRouteIndices=alternatives.map{it.first}
+  alternativeRoutePoints=alternatives.map{it.second}
   map?.getStyle{s->
-   val alternatives=routes.filterIndexed{index,_->index!=selectedIndex}.take(2)
    val ids=listOf("route-alt-source-1","route-alt-source-2")
    for(i in ids.indices){
     val source=s.getSourceAs<GeoJsonSource>(ids[i])?:continue
-    val points=alternatives.getOrNull(i)
+    val points=alternativeRoutePoints.getOrNull(i)
     if(points==null||points.size<2)source.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
     else source.setGeoJson(LineString.fromLngLats(points))
    }
   }
+ }
+ fun alternativeRouteAt(position:LatLng):Int?{
+  val m=map?:return null
+  val click=m.projection.toScreenLocation(position)
+  var bestDistance=Double.MAX_VALUE
+  var bestIndex:Int?=null
+  for(routeIndex in alternativeRoutePoints.indices){
+   val points=alternativeRoutePoints[routeIndex]
+   for(i in 0 until points.lastIndex){
+    val a=m.projection.toScreenLocation(LatLng(points[i].latitude(),points[i].longitude()))
+    val b=m.projection.toScreenLocation(LatLng(points[i+1].latitude(),points[i+1].longitude()))
+    val dx=(b.x-a.x).toDouble();val dy=(b.y-a.y).toDouble()
+    val length=dx*dx+dy*dy
+    val t=if(length<=0.001)0.0 else (((click.x-a.x)*dx+(click.y-a.y)*dy)/length).coerceIn(0.0,1.0)
+    val px=a.x+t*dx;val py=a.y+t*dy
+    val distance=kotlin.math.hypot(click.x-px,click.y-py)
+    if(distance<bestDistance){bestDistance=distance;bestIndex=alternativeRouteIndices.getOrNull(routeIndex)}
+   }
+  }
+  return if(bestDistance<=30.0)bestIndex else null
  }
  data class RouteMatch(val position:LatLng,val bearing:Double)
  fun snapToRoute(points:List<Point>,position:LatLng):LatLng? = snapToRouteMatch(points,position)?.position
