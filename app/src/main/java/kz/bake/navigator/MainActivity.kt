@@ -286,6 +286,7 @@ class MainActivity : AppCompatActivity() {
  private fun applyRoute(index:Int,keepNavigation:Boolean){
   val result=alternatives.getOrNull(index)?:return
   selectedRouteIndex=index
+  mapEngine.setAlternativeRoutes(alternatives.map{it.points},index)
   routePoints=if(keepNavigation)prependCurrentRoadPosition(result.points) else result.points
   activeSteps=result.steps
   nextStepIndex=if(activeSteps.firstOrNull()?.maneuverType=="depart")1 else 0
@@ -415,7 +416,7 @@ class MainActivity : AppCompatActivity() {
   if(wasNavigating)stopService(Intent(this,GpsTrackingService::class.java))
   if(hasLocationPermission())startGps()
   routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;destination=null
-  routePoints=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();offRouteFixes=0
+  routePoints=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0
   routeCard.visibility=View.GONE
   searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE
   goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));mapEngine.setRoute(emptyList());mapEngine.setDestination(null);mapEngine.cameraTo(current);setStatus("Маршрут и финиш удалены")
