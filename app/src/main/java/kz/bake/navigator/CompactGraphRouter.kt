@@ -205,15 +205,15 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
     }
 
     /** Produce genuine graph alternatives by excluding selected directed edges from the best path. */
-    fun calculateAlternatives(startLat: Double, startLon: Double, endLat: Double, endLon: Double): List<Route> {
-        val primary = calculate(startLat, startLon, endLat, endLon)
+    fun calculateAlternatives(startLat: Double, startLon: Double, endLat: Double, endLon: Double, endRoadName: String? = null): List<Route> {
+        val primary = calculate(startLat, startLon, endLat, endLon, endRoadName = endRoadName)
         val edges = primary.edgeIndices
         if (edges.size < 4) return listOf(primary)
         val candidateEdges = listOf(edges[edges.size / 3], edges[(edges.size * 2) / 3], edges[(edges.size * 4) / 5]).distinct()
         val candidates = ArrayList<Route>()
         for (edge in candidateEdges) {
             try {
-                val candidate = calculate(startLat, startLon, endLat, endLon, edge)
+                val candidate = calculate(startLat, startLon, endLat, endLon, edge, endRoadName)
                 if (candidate.edgeIndices != primary.edgeIndices &&
                     candidates.none { it.edgeIndices == candidate.edgeIndices } &&
                     candidate.distanceMeters <= (primary.distanceMeters * 2.5).toLong()
