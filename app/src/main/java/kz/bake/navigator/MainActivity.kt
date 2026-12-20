@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
  private lateinit var speedLimitText:TextView
  private lateinit var routeOptionsView:LinearLayout
  private lateinit var voiceLanguageButton:Button
+ private lateinit var mapActionStack:LinearLayout
  private lateinit var mapEngine:MapEngineManager
  private lateinit var locationManager:IndependentGpsEngine
  private lateinit var routeSimulation:RouteSimulationManager
@@ -127,7 +128,7 @@ class MainActivity : AppCompatActivity() {
   mapView=findViewById(R.id.mapView);searchInput=findViewById(R.id.searchInput);suggestions=findViewById(R.id.suggestions)
   searchPanel=findViewById(R.id.searchPanel);showSearchButton=findViewById(R.id.btnShowSearch)
   routeCard=findViewById(R.id.routeCard);routeInfo=findViewById(R.id.routeInfo);goButton=findViewById(R.id.btnGo);debugText=findViewById(R.id.tvDebug)
-  speedText=findViewById(R.id.tvSpeed);speedLimitText=findViewById(R.id.tvSpeedLimit);routeOptionsView=findViewById(R.id.routeOptions);voiceLanguageButton=findViewById(R.id.btnVoiceLanguage)
+  speedText=findViewById(R.id.tvSpeed);speedLimitText=findViewById(R.id.tvSpeedLimit);routeOptionsView=findViewById(R.id.routeOptions);voiceLanguageButton=findViewById(R.id.btnVoiceLanguage);mapActionStack=findViewById(R.id.mapActionStack)
   styleSpeedIndicators()
   listOf(R.id.btnMenu,R.id.btnSearchClear,R.id.btnMyLocation,R.id.btnVoiceLanguage).forEach{id->
     findViewById<Button>(id).apply{backgroundTintList=null;background=ContextCompat.getDrawable(this@MainActivity,R.drawable.bg_round_map_button);setTextColor(Color.rgb(35,35,35))}
@@ -297,6 +298,7 @@ class MainActivity : AppCompatActivity() {
   routeInfo.text=String.format(Locale.getDefault(),"%.1f км  ·  %d мин",result.distanceMeters/1000.0,(result.durationSeconds/60.0).toInt().coerceAtLeast(1))
   renderRouteOptions()
   routeCard.visibility=View.VISIBLE
+  updateMapActionStackPosition()
   if(!keepNavigation){navigating=false;routeSimulation.stopSimulation();restoreRealGpsPosition();goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50))}
   else{navigating=true;goButton.text="ЗАВЕРШИТЬ";goButton.setBackgroundColor(Color.rgb(239,124,0))}
  }
@@ -420,6 +422,7 @@ class MainActivity : AppCompatActivity() {
   routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;destination=null
   routePoints=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0
   routeCard.visibility=View.GONE
+  updateMapActionStackPosition()
   searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE
   goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));mapEngine.setRoute(emptyList());mapEngine.setDestination(null);mapEngine.cameraTo(current);setStatus("Маршрут и финиш удалены")
  }
@@ -499,6 +502,16 @@ class MainActivity : AppCompatActivity() {
     if(voiceLanguage=="kk")voice.speakSpeedLimit(limit) else voice.speak("Внимание. Ограничение скорости $limit километров в час")
    }
    debugText.text="GPS ±${loc.accuracy.toInt()} м  ·  ${if(navigating)"Ведение" else "Ожидание"}"
+ }
+ private fun updateMapActionStackPosition(){
+  if(!::mapActionStack.isInitialized||!::routeCard.isInitialized)return
+  mapActionStack.post{
+   val params=mapActionStack.layoutParams as? android.widget.FrameLayout.LayoutParams?:return@post
+   val density=resources.displayMetrics.density
+   val panelHeight=if(routeCard.visibility==View.VISIBLE)routeCard.height else 0
+   params.bottomMargin=panelHeight+(36*density).toInt()
+   mapActionStack.layoutParams=params
+  }
  }
  private fun styleSpeedIndicators(){
   val density=resources.displayMetrics.density

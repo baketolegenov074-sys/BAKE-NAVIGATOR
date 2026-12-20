@@ -234,7 +234,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   s.addSource(GeoJsonSource("route-alt-source-1"));s.addSource(GeoJsonSource("route-alt-source-2"))
   s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#8E44AD")),lineWidth(8f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addLayer(LineLayer("route-alt-layer-2","route-alt-source-2").withProperties(lineColor(Color.parseColor("#64B5F6")),lineWidth(8f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
-  s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(12f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#2EAD55")),lineWidth(16f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("gps-position-source"))
   val arrow=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
