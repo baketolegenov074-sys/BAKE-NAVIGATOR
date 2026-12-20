@@ -1,5 +1,9 @@
 package kz.bake.navigator
 import android.content.Context
+import java.util.Calendar
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONArray
 import android.animation.ValueAnimator
 import android.view.animation.LinearInterpolator
 import android.graphics.Color
@@ -38,11 +42,10 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   const val DARK_STYLE_URL="https://tiles.openfreemap.org/styles/dark"
   fun isNightMode(context:Context):Boolean{
    val mode=context.getSharedPreferences("bake_navigator_display",Context.MODE_PRIVATE).getString("mode","auto")?:"auto"
-   return when(mode){
-    "night"->true
-    "day"->false
-    else->(context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES
-   }
+   val systemNight=(context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES
+   val hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+   val nightByClock=hour>=19||hour<7
+   return when(mode){"night"->true;"day"->false;else->systemNight||nightByClock}
   }
   fun styleUrlFor(context:Context)=if(isNightMode(context))DARK_STYLE_URL else STYLE_URL
   fun initializeSdk(context:Context){MapLibre.getInstance(context)}
@@ -84,8 +87,9 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    m.addOnMapLongClickListener{p->onLongPress(p);true}
    m.addOnMapClickListener{p->val index=alternativeRouteAt(p);if(index!=null){onAlternativeRouteTap(index);true}else false}
    m.addOnCameraIdleListener{loadOsmFeaturesIfNeeded()}
-   activeStyleUrl=styleUrlFor(context)
-   m.setStyle(Style.Builder().fromUri(activeStyleUrl)){s->addLayers(s);onReady()}
+   val night=isNightMode(context)
+   activeStyleUrl=if(night)DARK_STYLE_URL else STYLE_URL
+   themedStyleBuilder(night){builder->m.setStyle(builder){s->addLayers(s);onReady()}}
   }
  }
  fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null,displayBearing:Double?=null){
@@ -131,12 +135,44 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   val target=if(night)DARK_STYLE_URL else STYLE_URL
   if(target==activeStyleUrl)return
   activeStyleUrl=target
-  map?.setStyle(Style.Builder().fromUri(target)){style->
+  themedStyleBuilder(night){builder->map?.setStyle(builder){style->
    addLayers(style)
    restoreOverlaySources(style)
    lastPoiLoad=0L
    loadOsmFeaturesIfNeeded()
-  }
+  }}
+ }
+ private fun themedStyleBuilder(night:Boolean,onReady:(Style.Builder)->Unit){
+  if(!night){onReady(Style.Builder().fromUri(STYLE_URL));return}
+  Thread{
+   try{
+    val raw=http.newCall(Request.Builder().url(DARK_STYLE_URL).build()).execute().use{response->
+     if(!response.isSuccessful)throw IllegalStateException("Night style unavailable")
+     response.body?.string()?:throw IllegalStateException("Empty night style")
+    }
+    val json=JSONObject(raw)
+    val layers=json.optJSONArray("layers")?:JSONArray()
+    for(i in 0 until layers.length()){
+     val layer=layers.optJSONObject(i)?:continue
+     val id=layer.optString("id").lowercase()
+     val source=layer.optString("source-layer").lowercase()
+     val type=layer.optString("type")
+     val paint=layer.optJSONObject("paint")?:JSONObject().also{layer.put("paint",it)}
+     if(type=="background")paint.put("background-color","#1C2331")
+     if(type=="fill"&&(source.contains("building")||id.contains("building"))){
+      paint.put("fill-color","#252E40");paint.put("fill-outline-color","#344054")
+     }
+     if(type=="line"&&(source.contains("transportation")||id.contains("road")||id.contains("transportation"))){
+      if(id.contains("casing")||id.contains("outline"))paint.put("line-color","#111827")
+      else paint.put("line-color","#4E5D78")
+     }
+     if(type=="symbol"&&(source.contains("transportation_name")||source.contains("housenumber")||id.contains("label"))){
+      paint.put("text-color","#E2E8F0");paint.put("text-halo-color","#111827");paint.put("text-halo-width",1.5)
+     }
+    }
+    Handler(Looper.getMainLooper()).post{onReady(Style.Builder().fromJson(json.toString()))}
+   }catch(_:Exception){Handler(Looper.getMainLooper()).post{onReady(Style.Builder().fromUri(DARK_STYLE_URL))}}
+  }.start()
  }
  private fun restoreOverlaySources(style:Style){
   val route=style.getSourceAs<GeoJsonSource>("route-source")
