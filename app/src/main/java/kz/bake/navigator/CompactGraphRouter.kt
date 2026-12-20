@@ -23,7 +23,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         val distanceMeters: Long,
         val durationSeconds: Long,
         val roadNames: List<String>,
-        val edgeIndices: List<Int>
+        val edgeIndices: List<Int>,
+        val segmentSpeedsKmh: List<Int>
     )
     private data class Candidate(val index: Int, val distance: Double)
     private data class QueueItem(val node: Int, val cost: Long, val estimate: Long)
@@ -183,7 +184,11 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         val routedDistance = routeEdges.drop(if (originSnap != null) 1 else 0).sumOf { edgeIndex ->
             data.getInt(edgesOffset.toInt() + edgeIndex * 16 + 4).toLong() and 0xffffffffL
         } + initialDistance
-        return Route(coordinates, routedDistance, duration, roadNames, routeEdges)
+        val segmentSpeedsKmh = routeEdges.map { edgeIndex ->
+            val edgeBase = edgesOffset.toInt() + edgeIndex * 16
+            data.getShort(edgeBase + 8).toInt() and 0xffff
+        }
+        return Route(coordinates, routedDistance, duration, roadNames, routeEdges, segmentSpeedsKmh)
     }
 
     /** Produce genuine graph alternatives by excluding selected directed edges from the best path. */
