@@ -89,7 +89,11 @@ class MainActivity : AppCompatActivity() {
  private var announcedStepIndex=-1
  private var arrivalApproachAnnounced=false
  private var offRouteFixes=0
- private var lastRerouteAt=0L
+ private var rerouteCooldownActive=false
+ private var rerouteCooldownDistanceMeters=0.0
+ private var rerouteCooldownMovingMs=0L
+ private var rerouteCooldownLastMovingAt=0L
+ private var rerouteCooldownLastPoint:LatLng?=null
  private var lastAlternativeRefreshAt=0L
  private var alternativeRefreshJob:Job?=null
  private var destination:LatLng?=null
@@ -376,14 +380,43 @@ class MainActivity : AppCompatActivity() {
  private fun maybeReroute(location:Location,point:LatLng){
   val end=destination?:return
   if(!navigating||loadingRoute||routePoints.size<2)return
+  val now=System.currentTimeMillis()
+  val speedKmh=if(location.hasSpeed())location.speed.toDouble()*3.6 else 0.0
+  // Never reroute while stopped or crawling below 5 km/h.
+  if(speedKmh<5.0){
+   rerouteCooldownLastMovingAt=0L
+   rerouteCooldownLastPoint=point
+   offRouteFixes=0
+   return
+  }
+  // After a reroute, require either 15m of additional travel or 8s actually moving.
+  if(rerouteCooldownActive){
+   val previous=rerouteCooldownLastPoint
+   if(previous!=null&&rerouteCooldownLastMovingAt>0L){
+    val segment=FloatArray(1)
+    Location.distanceBetween(previous.latitude,previous.longitude,point.latitude,point.longitude,segment)
+    rerouteCooldownDistanceMeters+=segment[0].toDouble()
+    rerouteCooldownMovingMs+=(now-rerouteCooldownLastMovingAt).coerceIn(0L,2000L)
+   }
+   rerouteCooldownLastPoint=point
+   rerouteCooldownLastMovingAt=now
+   if(rerouteCooldownDistanceMeters<15.0&&rerouteCooldownMovingMs<8000L)return
+   rerouteCooldownActive=false
+  }
   if(location.accuracy>15f){offRouteFixes=0;return}
   val deviation=routeSimulation.distanceToRouteMeters(point,routePoints)
-  val movingAgainstRoute=location.hasSpeed()&&location.speed>=2.5f&&location.hasBearing()&&
+  val movingAgainstRoute=location.hasBearing()&&
    (mapEngine.routeDirectionDifference(routePoints,point,location.bearing.toDouble())?:0.0)>=115.0
-  if(deviation>15.0||movingAgainstRoute)offRouteFixes++ else{offRouteFixes=0;return}
-  val now=System.currentTimeMillis()
-  if(offRouteFixes<2||now-lastRerouteAt<5000L)return
-  offRouteFixes=0;lastRerouteAt=now;loadingRoute=true;voice.speakClips(41,39)
+  if(deviation>18.0||movingAgainstRoute)offRouteFixes++ else{offRouteFixes=0;return}
+  // One reliable moving GPS fix beyond the 18m magnet radius is enough.
+  offRouteFixes=0
+  rerouteCooldownActive=true
+  rerouteCooldownDistanceMeters=0.0
+  rerouteCooldownMovingMs=0L
+  rerouteCooldownLastMovingAt=now
+  rerouteCooldownLastPoint=point
+  loadingRoute=true
+  voice.speakClips(41,39)
   setStatus("Отклонение от маршрута: ${deviation.toInt()} м. Перестраиваем…")
   lifecycleScope.launch{
    try{
@@ -597,9 +630,14 @@ class MainActivity : AppCompatActivity() {
    if(!simulationActive)pendingDestination?.let{pending->val name=pendingDestinationRoadName;pendingDestination=null;pendingDestinationRoadName=null;requestRoute(pending,name)}
    if(activeNavigation){
     activeRouteMatch?.let{mapEngine.setRouteAhead(routePoints,it.position,it.segmentIndex)}
-    refreshDynamicAlternatives(p)
-    maybeReroute(loc,p)
-    updateVoiceGuidance(p)
+    val navigationSpeedKmh=if(loc.hasSpeed())loc.speed.toDouble()*3.6 else 0.0
+    if(navigationSpeedKmh>=5.0){
+     refreshDynamicAlternatives(p)
+     maybeReroute(loc,p)
+     updateVoiceGuidance(p)
+    }else{
+     maybeReroute(loc,p)
+    }
     val b=if(loc.hasBearing())loc.bearing.toDouble()else mapEngine.map?.cameraPosition?.bearing?:0.0
     mapEngine.follow(snappedDisplayPosition, snappedBearing?:b)
    }
