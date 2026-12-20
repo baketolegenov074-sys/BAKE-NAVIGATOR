@@ -107,7 +107,7 @@ class RouteAndSearchManager {
 
 
     fun fetchSpeedLimit(latitude: Double, longitude: Double, bearing: Float? = null): Int? = try {
-        val query = "[out:json][timeout:12];way(around:100,$latitude,$longitude)[\\"highway\\"][~\\"^maxspeed(:forward|:backward)?$\\"~\\".\\"];out geom;"
+        val query = "[out:json][timeout:12];way(around:100,$latitude,$longitude)[\"highway\"][~\"^maxspeed(:forward|:backward)?$\"~\".\"];out geom;"
         val body = "data=" + URLEncoder.encode(query, "UTF-8")
         http.newCall(
             Request.Builder()
