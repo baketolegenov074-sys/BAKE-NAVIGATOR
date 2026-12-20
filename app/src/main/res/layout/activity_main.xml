@@ -103,23 +103,72 @@
         android:textColor="#242424"
         android:textSize="22sp" />
 
-    <TextView
-        android:id="@+id/tvSpeed"
+    <LinearLayout
+        android:id="@+id/speedIndicators"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
         android:layout_marginTop="78dp"
         android:layout_marginEnd="12dp"
-        android:background="@drawable/bg_info_card"
         android:elevation="10dp"
-        android:paddingStart="12dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="8dp"
-        android:text="0 км/ч\nЛимит —"
-        android:textColor="#111111"
-        android:textSize="17sp"
-        android:textStyle="bold" />
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvSpeedLimit"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:gravity="center"
+                android:text="—"
+                android:textColor="#111111"
+                android:textSize="19sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_info_card"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp"
+                android:text="ЛИМИТ"
+                android:textColor="#222222"
+                android:textSize="9sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvSpeed"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:gravity="center"
+                android:text="0"
+                android:textColor="#FFFFFF"
+                android:textSize="19sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_info_card"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp"
+                android:text="КМ/Ч"
+                android:textColor="#222222"
+                android:textSize="9sp" />
+        </LinearLayout>
+    </LinearLayout>
 
     <TextView
         android:id="@+id/tvDebug"
