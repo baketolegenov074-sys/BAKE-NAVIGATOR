@@ -364,7 +364,7 @@ class MainActivity : AppCompatActivity() {
   alternativeRefreshJob=lifecycleScope.launch{
    try{
     val fresh=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(point,end,destinationRoadName)}
-    if(navigating&&destination==end&&fresh.size>1){
+    if(navigating&&destination==end){
      // Route zero is the current best path from the live position; display only its detours.
      mapEngine.setAlternativeRoutes(fresh.map{it.points},0)
     }
