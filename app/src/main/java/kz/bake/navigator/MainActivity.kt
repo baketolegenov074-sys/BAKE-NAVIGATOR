@@ -78,7 +78,7 @@ class MainActivity : AppCompatActivity() {
  private var lastRerouteAt=0L
  private var destination:LatLng?=null
  private var voiceLanguage="kk"
- private var speedLimitKmh:Int?=null
+ private var speedLimitKmh:Int=60
  private var lastSpeedLimitLookupAt=0L
  private var lastOverspeedAnnouncementAt=0L
  private var current=LatLng(42.3417,69.5901)
@@ -495,7 +495,7 @@ class MainActivity : AppCompatActivity() {
    val speed=if(loc.hasSpeed()&&loc.speed.isFinite())(loc.speed*3.6f).toInt().coerceAtLeast(0) else locationManager.speedKmh.coerceAtLeast(0f).toInt()
    val limit=speedLimitKmh
    speedText.text=speed.toString()
-   speedLimitText.text=limit?.toString()?:"—"
+   speedLimitText.text=limit.toString()
    speedText.background=android.graphics.drawable.GradientDrawable().apply{shape=android.graphics.drawable.GradientDrawable.OVAL;setColor(if(limit!=null&&speed>limit+5)Color.rgb(183,28,28) else Color.rgb(23,105,210));setStroke((2*resources.displayMetrics.density).toInt(),Color.WHITE)}
    if(navigating&&limit!=null&&speed>limit+5&&System.currentTimeMillis()-lastOverspeedAnnouncementAt>30000L){
     lastOverspeedAnnouncementAt=System.currentTimeMillis()
