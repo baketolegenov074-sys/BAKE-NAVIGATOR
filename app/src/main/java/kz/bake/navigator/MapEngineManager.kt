@@ -316,7 +316,9 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
     val remaining=ArrayList<Point>(points.size-bestIndex);remaining.add(start)
     for(i in (bestIndex+1)..points.lastIndex)remaining.add(points[i])
     val sourceId=ids.getOrNull(routeIndex)?:continue
-    style.getSourceAs<GeoJsonSource>(sourceId)?.setGeoJson(if(remaining.size>=2)LineString.fromLngLats(remaining)else FeatureCollection.fromFeatures(emptyArray()))
+    val source=style.getSourceAs<GeoJsonSource>(sourceId)
+     if(remaining.size>=2)source?.setGeoJson(LineString.fromLngLats(remaining))
+     else source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
    }
   }
  }
