@@ -418,7 +418,8 @@ class MainActivity : AppCompatActivity() {
     mapEngine.cameraTo(p,16.0)
    }
    // Snap only the map marker; raw GPS remains untouched for all navigation logic.
-   mapEngine.updateRealLocation(loc,roadSnapEngine.snap(loc)?:p)
+   val snappedDisplayPosition=roadSnapEngine.snap(loc)?:p
+   mapEngine.updateRealLocation(loc,snappedDisplayPosition)
    val now=System.currentTimeMillis()
    if(now-lastRoadRefreshRequestedAt>=10_000L&&roadRefreshJob?.isActive!=true){
     lastRoadRefreshRequestedAt=now
@@ -437,6 +438,7 @@ class MainActivity : AppCompatActivity() {
    if(!simulationActive)current=p
    if(!simulationActive)pendingDestination?.let{pending->pendingDestination=null;requestRoute(pending)}
    if(activeNavigation){
+    mapEngine.setRouteAhead(routePoints,snappedDisplayPosition)
     maybeReroute(loc,p)
     updateVoiceGuidance(p)
     val b=if(loc.hasBearing())loc.bearing.toDouble()else mapEngine.map?.cameraPosition?.bearing?:0.0
