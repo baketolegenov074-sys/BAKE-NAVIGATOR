@@ -360,7 +360,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   trimAlternativeRoutes(position)
  }
  private fun trimAlternativeRoutes(position:LatLng){
-  if(alternativeRoutePoints.isEmpty())return
+  if(!alternativeRoutesVisible||alternativeRoutePoints.isEmpty())return
   val latScale=111320.0;val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
   map?.getStyle{style->
    val ids=listOf("route-alt-source-1","route-alt-source-2")
