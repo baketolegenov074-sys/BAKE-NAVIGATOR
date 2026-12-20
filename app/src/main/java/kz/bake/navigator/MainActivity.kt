@@ -224,7 +224,7 @@ class MainActivity : AppCompatActivity() {
     val a=local.coordinates[i-1];val b=local.coordinates[i];val c=local.coordinates[i+1]
     val before=bearing(a.first,a.second,b.first,b.second)
     val after=bearing(b.first,b.second,c.first,c.second)
-    var delta=(after-before+540.0)%360.0-180.0
+    val delta=(after-before+540.0)%360.0-180.0
     if(kotlin.math.abs(delta)>=38.0){
      val modifier=if(delta>0)"right" else "left"
      val ru=if(modifier=="right")"Поверните направо" else "Поверните налево"
@@ -234,8 +234,7 @@ class MainActivity : AppCompatActivity() {
    }
    steps.add(RouteAndSearchManager.NavigationStep("Вы прибыли в пункт назначения","Межелі жерге жеттіңіз",last.first,last.second,0.0,"arrive","",-1))
    listOf(RouteAndSearchManager.RouteResult(points,local.distanceMeters.toDouble(),local.durationSeconds.toDouble(),steps))
-  }catch(localError:Exception){
-   setStatus("Локальный маршрут недоступен; используем резервный маршрут")
+  }catch(_:Exception){
    routes.buildRoutes(start,end)
   }
  }
