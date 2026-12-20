@@ -31,6 +31,16 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
+ private val themeRefreshHandler=android.os.Handler(android.os.Looper.getMainLooper())
+ private val themeRefreshTask=object:Runnable{
+  override fun run(){
+   if(isFinishing)return
+   val night=MapEngineManager.isNightMode(this@MainActivity)
+   if(::mapEngine.isInitialized)mapEngine.setNightMode(night)
+   if(::mapView.isInitialized)updateMapAttribution(night)
+   themeRefreshHandler.postDelayed(this,60_000L)
+  }
+ }
  private lateinit var mapView:MapView
  private lateinit var searchInput:EditText
  private lateinit var searchPanel:LinearLayout
@@ -635,13 +645,16 @@ class MainActivity : AppCompatActivity() {
    gpsReceiverRegistered=true
   }
   if(::locationManager.isInitialized&&hasLocationPermission()&&!navigating)startGps()
-  if(::mapEngine.isInitialized)mapEngine.setNightMode(MapEngineManager.isNightMode(this))
-  updateMapAttribution(MapEngineManager.isNightMode(this))
+  val night=MapEngineManager.isNightMode(this)
+  if(::mapEngine.isInitialized)mapEngine.setNightMode(night)
+  updateMapAttribution(night)
+  themeRefreshHandler.removeCallbacks(themeRefreshTask)
+  themeRefreshHandler.post(themeRefreshTask)
  }
  private fun hasLocationPermission():Boolean {
   return ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
  }
- override fun onPause(){super.onPause();mapView.onPause()}
+ override fun onPause(){themeRefreshHandler.removeCallbacks(themeRefreshTask);super.onPause();mapView.onPause()}
  override fun onStop(){
   if(!navigating)locationManager.stopGps()
   if(gpsReceiverRegistered){unregisterReceiver(gpsReceiver);gpsReceiverRegistered=false}
