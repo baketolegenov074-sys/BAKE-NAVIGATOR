@@ -216,7 +216,13 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
 
     /** Match a live GPS fix to the closest directed road segment in the local graph. */
     @Synchronized
-    fun snapToRoad(latitude: Double, longitude: Double, maxDistanceMeters: Double = 60.0): RoadSnap? {
+    fun snapToRoad(
+        latitude: Double,
+        longitude: Double,
+        maxDistanceMeters: Double = 60.0,
+        bearing: Float? = null,
+        currentSpeedKmh: Float = 0f
+    ): RoadSnap? {
         val data = mapped ?: return null
         if (!latitude.isFinite() || !longitude.isFinite() || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
         val y = floor((latitude + 90.0) * 100.0).toInt().coerceIn(0, 18_000)
@@ -265,12 +271,23 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                     val px = ax + t * vx
                     val py = ay + t * vy
                     val distance = hypot(px, py)
-                    if (distance < bestDistance) {
+                    val segmentBearing = (Math.toDegrees(atan2(vx, vy)) + 360.0) % 360.0
+                    val useDirection = currentSpeedKmh >= 28f && bearing != null && bearing.isFinite()
+                    val directionDifference = if (useDirection) {
+                        val delta = kotlin.math.abs((bearing!!.toDouble() - segmentBearing + 540.0) % 360.0 - 180.0)
+                        minOf(delta, kotlin.math.abs(180.0 - delta))
+                    } else 0.0
+                    // At road speed, reject perpendicular/side-road candidates; allow both
+                    // directed edges that follow the vehicle's heading.
+                    if (useDirection && directionDifference > 65.0) continue
+                    val directionPenalty = if (useDirection) directionDifference * 0.35 else 0.0
+                    val rankedDistance = distance + directionPenalty
+                    if (rankedDistance < bestDistance) {
                         val snapLat = latitude + Math.toDegrees(py / 6_371_000.0)
                         val snapLon = longitude + Math.toDegrees(px / (6_371_000.0 * cosLat))
                         val bearing = (Math.toDegrees(atan2(vx, vy)) + 360.0) % 360.0
-                        bestDistance = distance
-                        best = RoadSnap(snapLat, snapLon, bearing, distance, node, target, t, first + j, data.getInt(edgeBase + 4).toLong() and 0xffffffffL, speed, data.getInt(edgeBase + 10))
+                        bestDistance = rankedDistance
+                        best = RoadSnap(snapLat, snapLon, segmentBearing, distance, node, target, t, first + j, data.getInt(edgeBase + 4).toLong() and 0xffffffffL, speed, data.getInt(edgeBase + 10))
                     }
                 }
                 i++
