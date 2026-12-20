@@ -73,7 +73,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   val bearingDelta=((targetBearing-startBearing+540.0)%360.0)-180.0
   val distance=FloatArray(1)
   android.location.Location.distanceBetween(from.latitude,from.longitude,target.latitude,target.longitude,distance)
-  val duration=(220L+(distance[0]*18L).toLong()).coerceIn(220L,650L)
+  val duration=(900L+(distance[0]*12L).toLong()).coerceIn(900L,1400L)
   markerAnimator=ValueAnimator.ofFloat(0f,1f).apply{
    this.duration=duration
    interpolator=LinearInterpolator()
