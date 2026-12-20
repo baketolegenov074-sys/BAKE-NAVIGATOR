@@ -89,6 +89,8 @@ class MainActivity : AppCompatActivity() {
  private var arrivalApproachAnnounced=false
  private var offRouteFixes=0
  private var lastRerouteAt=0L
+ private var lastAlternativeRefreshAt=0L
+ private var alternativeRefreshJob:Job?=null
  private var destination:LatLng?=null
  private var voiceLanguage="kk"
  private var speedLimitKmh:Int=60
@@ -353,6 +355,26 @@ class MainActivity : AppCompatActivity() {
   }
   routeOptionsView.visibility=if(alternatives.size>1)View.VISIBLE else View.GONE
  }
+ private fun refreshDynamicAlternatives(point:LatLng){
+  val end=destination?:return
+  if(!navigating||loadingRoute||!offlineRouter.isReady()||alternativeRefreshJob?.isActive==true)return
+  val now=System.currentTimeMillis()
+  if(now-lastAlternativeRefreshAt<18_000L)return
+  lastAlternativeRefreshAt=now
+  alternativeRefreshJob=lifecycleScope.launch{
+   try{
+    val fresh=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(point,end,destinationRoadName)}
+    if(navigating&&destination==end&&fresh.size>1){
+     // Route zero is the current best path from the live position; display only its detours.
+     mapEngine.setAlternativeRoutes(fresh.map{it.points},0)
+    }
+   }catch(_:Exception){
+    // Keep the last valid forward alternatives if a refresh has no graph path.
+   }finally{
+    alternativeRefreshJob=null
+   }
+  }
+ }
  private fun maybeReroute(location:Location,point:LatLng){
   val end=destination?:return
   if(!navigating||loadingRoute||routePoints.size<2)return
@@ -566,6 +588,7 @@ class MainActivity : AppCompatActivity() {
    if(!simulationActive)pendingDestination?.let{pending->val name=pendingDestinationRoadName;pendingDestination=null;pendingDestinationRoadName=null;requestRoute(pending,name)}
    if(activeNavigation){
     activeRouteMatch?.let{mapEngine.setRouteAhead(routePoints,it.position,it.segmentIndex)}
+    refreshDynamicAlternatives(p)
     maybeReroute(loc,p)
     updateVoiceGuidance(p)
     val b=if(loc.hasBearing())loc.bearing.toDouble()else mapEngine.map?.cameraPosition?.bearing?:0.0
