@@ -110,16 +110,18 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
 
     fun calculate(startLat: Double, startLon: Double, endLat: Double, endLon: Double): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
-        val start = nearest(data, startLat, startLon)
+        val originSnap = snapToRoad(startLat, startLon, 100.0)
+        val start = if (originSnap != null) Candidate(originSnap.toNode, 0.0) else nearest(data, startLat, startLon)
         val end = nearest(data, endLat, endLon)
         require(start.index != end.index) { "Начало и финиш находятся слишком близко" }
+        val initialDistance = originSnap?.let { (it.edgeDistance * (1.0 - it.fraction)).roundToLong().coerceAtLeast(0L) } ?: 0L
 
         val distances = HashMap<Int, Long>(65_536)
         val previous = HashMap<Int, Int>(65_536)
         val previousEdge = HashMap<Int, Int>(65_536)
         val queue = PriorityQueue<QueueItem>(compareBy<QueueItem> { it.estimate }.thenBy { it.cost })
-        distances[start.index] = 0L
-        queue.add(QueueItem(start.index, 0L, heuristic(data, start.index, end.index)))
+        distances[start.index] = initialDistance
+        queue.add(QueueItem(start.index, initialDistance, initialDistance + heuristic(data, start.index, end.index)))
         var reached = false
         var visited = 0
         while (queue.isNotEmpty()) {
@@ -158,28 +160,31 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         }
         routeNodes.reverse()
         routeEdges.reverse()
-        val coordinates = ArrayList<Pair<Double, Double>>(routeNodes.size)
+        if (originSnap != null) routeEdges.add(0, originSnap.edgeIndex)
+        val coordinates = ArrayList<Pair<Double, Double>>(routeNodes.size + if (originSnap != null) 1 else 0)
+        if (originSnap != null) coordinates.add(originSnap.latitude to originSnap.longitude)
         for (index in routeNodes) {
             val base = nodesOffset.toInt() + index * 40
             coordinates.add(data.getDouble(base + 8) to data.getDouble(base + 16))
         }
-        var duration = 0L
+        var duration = originSnap?.let { ceil((it.edgeDistance * (1.0 - it.fraction)) * 3.6 / it.speedKmh.coerceAtLeast(1)).toLong() } ?: 0L
         val roadNames = ArrayList<String>()
-        for (edgeIndex in routeEdges) {
+        for ((edgePosition, edgeIndex) in routeEdges.withIndex()) {
             val base = edgesOffset.toInt() + edgeIndex * 16
             val distance = data.getInt(base + 4).toLong() and 0xffffffffL
             val speed = (data.getShort(base + 8).toInt() and 0xffff).coerceAtLeast(1)
-            duration += ceil(distance * 3.6 / speed).toLong()
+            if (originSnap == null || edgePosition > 0) duration += ceil(distance * 3.6 / speed).toLong()
             val nameIndex = data.getInt(base + 10)
             val roadName = names.getOrNull(nameIndex).orEmpty()
             if (roadName.isNotBlank() && roadNames.lastOrNull() != roadName) roadNames.add(roadName)
         }
-        return Route(coordinates, routeEdges.sumOf { edgeIndex ->
+        val routedDistance = routeEdges.drop(if (originSnap != null) 1 else 0).sumOf { edgeIndex ->
             data.getInt(edgesOffset.toInt() + edgeIndex * 16 + 4).toLong() and 0xffffffffL
-        }, duration, roadNames)
+        } + initialDistance
+        return Route(coordinates, routedDistance, duration, roadNames)
     }
 
-    data class RoadSnap(val latitude: Double, val longitude: Double, val bearing: Double, val distanceMeters: Double)
+    data class RoadSnap(val latitude: Double, val longitude: Double, val bearing: Double, val distanceMeters: Double, val fromNode: Int, val toNode: Int, val fraction: Double, val edgeIndex: Int, val edgeDistance: Long, val speedKmh: Int, val nameIndex: Int)
 
     /** Match a live GPS fix to the closest directed road segment in the local graph. */
     @Synchronized
@@ -237,7 +242,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                         val snapLon = longitude + Math.toDegrees(px / (6_371_000.0 * cosLat))
                         val bearing = (Math.toDegrees(atan2(vx, vy)) + 360.0) % 360.0
                         bestDistance = distance
-                        best = RoadSnap(snapLat, snapLon, bearing, distance)
+                        best = RoadSnap(snapLat, snapLon, bearing, distance, node, target, t, first + j, data.getInt(edgeBase + 4).toLong() and 0xffffffffL, speed, data.getInt(edgeBase + 10))
                     }
                 }
                 i++
