@@ -384,6 +384,8 @@ class MainActivity : AppCompatActivity() {
  }
  private fun startNavigation(){
   if(routePoints.isEmpty())return
+  routePoints=prependCurrentRoadPosition(routePoints)
+  mapEngine.setRoute(routePoints)
   navigating=true
   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
   locationManager.stopGps()
