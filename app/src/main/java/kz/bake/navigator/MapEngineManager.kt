@@ -57,10 +57,10 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    m.setStyle(Style.Builder().fromUri(STYLE_URL)){s->addLayers(s);onReady()}
   }
  }
- fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null){
+ fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null,displayBearing:Double?=null){
   // Smooth only the visual marker; raw GPS remains unchanged for navigation calculations.
   val target=displayPosition?:LatLng(location.latitude,location.longitude)
-  val targetBearing=if(location.hasBearing())location.bearing.toDouble() else displayedBearing
+  val targetBearing=displayBearing?:if(location.hasBearing())location.bearing.toDouble() else displayedBearing
   val from=displayedMarker
   markerAnimator?.cancel()
   if(from==null){
@@ -106,12 +106,14 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   routeAheadSegment=0;lastRouteAheadAt=0L;lastRouteAheadPosition=null
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
  }
- fun snapToRoute(points:List<Point>,position:LatLng):LatLng?{
+ data class RouteMatch(val position:LatLng,val bearing:Double)
+ fun snapToRoute(points:List<Point>,position:LatLng):LatLng? = snapToRouteMatch(points,position)?.position
+ fun snapToRouteMatch(points:List<Point>,position:LatLng):RouteMatch?{
   if(points.size<2)return null
   val latScale=111320.0
   val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
   var best=Double.MAX_VALUE
-  var result:LatLng?=null
+  var result:RouteMatch?=null
   for(i in 0 until points.lastIndex){
    val a=points[i];val b=points[i+1]
    val ax=(a.latitude()-position.latitude)*latScale;val ay=(a.longitude()-position.longitude)*lonScale
@@ -120,9 +122,9 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    if(len<0.001)continue
    val t=(-(ax*dx+ay*dy)/len).coerceIn(0.0,1.0)
    val px=ax+t*dx;val py=ay+t*dy;val d=px*px+py*py
-   if(d<best){best=d;result=LatLng(position.latitude+py/latScale,position.longitude+px/lonScale)}
+   if(d<best){best=d;val bearing=(Math.toDegrees(kotlin.math.atan2(dx,dy))+360.0)%360.0;result=RouteMatch(LatLng(position.latitude+py/latScale,position.longitude+px/lonScale),bearing)}
   }
-  return if(best<=45.0*45.0)result else null
+  return if(best<=80.0*80.0)result else null
  }
  fun setRouteAhead(points:List<Point>,position:LatLng){
   if(points.size<2)return
