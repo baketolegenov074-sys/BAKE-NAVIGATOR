@@ -45,6 +45,22 @@ class MainActivity : AppCompatActivity() {
  private lateinit var routeSimulation:RouteSimulationManager
  private lateinit var voice:NavigationVoiceHelper
  private val routes=RouteAndSearchManager()
+ private lateinit var offlineRouter:CompactGraphRouter
+ private val graphPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){ uri->
+  if(uri!=null){
+   lifecycleScope.launch{
+    setStatus("Копируем граф Казахстана…")
+    try{
+     withContext(Dispatchers.IO){offlineRouter.open(uri)}
+     setStatus("Локальный граф загружен: офлайн-маршрут доступен")
+     Toast.makeText(this@MainActivity,"Граф Казахстана подключён",Toast.LENGTH_LONG).show()
+    }catch(e:Exception){
+     setStatus("Ошибка графа: ${e.message?: "не удалось загрузить"}")
+     Toast.makeText(this@MainActivity,lastStatus,Toast.LENGTH_LONG).show()
+    }
+   }
+  }
+ }
  private val roadSnapEngine=RoadSnapEngine()
  private var lastRoadRefreshRequestedAt=0L
  private var roadRefreshJob:Job?=null
@@ -88,6 +104,12 @@ class MainActivity : AppCompatActivity() {
   routeCard=findViewById(R.id.routeCard);routeInfo=findViewById(R.id.routeInfo);goButton=findViewById(R.id.btnGo);debugText=findViewById(R.id.tvDebug)
   speedText=findViewById(R.id.tvSpeed);routeOptionsView=findViewById(R.id.routeOptions);voiceLanguageButton=findViewById(R.id.btnVoiceLanguage)
   mapView.onCreate(savedInstanceState)
+  offlineRouter=CompactGraphRouter(this)
+  val savedGraph=java.io.File(filesDir,"kazakhstan.bri")
+  if(savedGraph.isFile)lifecycleScope.launch{
+   try{withContext(Dispatchers.IO){offlineRouter.openBundledFile(savedGraph)};setStatus("Локальный граф Казахстана подключён")}
+   catch(e:Exception){setStatus("Локальный граф повреждён: ${e.message?: "ошибка"}")}
+  }
   mapEngine=MapEngineManager(this,lifecycleScope);locationManager=IndependentGpsEngine(this);routeSimulation=RouteSimulationManager(lifecycleScope);voice=NavigationVoiceHelper(this)
   voiceLanguage=getSharedPreferences("bake_navigator_voice",MODE_PRIVATE).getString("language","kk")?: "kk"
   if(!voice.setLanguage(voiceLanguage)){voiceLanguage="kk";voice.setLanguage("kk")}
@@ -131,6 +153,9 @@ class MainActivity : AppCompatActivity() {
 
  private fun setupControls(){
   findViewById<Button>(R.id.btnAdmin).setOnClickListener{startActivity(Intent(this,AdminActivity::class.java))}
+  findViewById<Button>(R.id.btnLoadOfflineGraph).setOnClickListener{
+   graphPicker.launch(arrayOf("application/octet-stream","application/x-binary","*/*"))
+  }
   findViewById<Button>(R.id.btnZoomIn).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomIn())}
   findViewById<Button>(R.id.btnZoomOut).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomOut())}
   findViewById<Button>(R.id.btnMyLocation).setOnClickListener{
@@ -175,7 +200,7 @@ class MainActivity : AppCompatActivity() {
   lifecycleScope.launch{
    try{
     val routeStart=realGpsLatLng?:current
-    val found=withContext(Dispatchers.IO){routes.buildRoutes(routeStart,end)}
+    val found=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(routeStart,end)}
     if(found.isEmpty())error("Маршрут не найден")
     alternatives=found;selectedRouteIndex=0;applyRoute(0,false)
     voice.speakEvent(38,"Маршрут построен");mapEngine.cameraTo(end,14.5)
@@ -184,6 +209,39 @@ class MainActivity : AppCompatActivity() {
    }catch(e:Exception){setStatus("Ошибка маршрута: ${e.message?:"нет ответа"}");Toast.makeText(this@MainActivity,lastStatus,Toast.LENGTH_LONG).show()}
    finally{loadingRoute=false}
   }
+ }
+ private fun buildRoutesWithOfflineFirst(start:LatLng,end:LatLng):List<RouteAndSearchManager.RouteResult>{
+  if(!offlineRouter.isReady())return routes.buildRoutes(start,end)
+  return try{
+   val local=offlineRouter.calculate(start.latitude,start.longitude,end.latitude,end.longitude)
+   val points=local.coordinates.map{Point.fromLngLat(it.second,it.first)}
+   if(points.size<2)error("Локальный маршрут слишком короткий")
+   val steps=ArrayList<RouteAndSearchManager.NavigationStep>()
+   val first=local.coordinates.first()
+   val last=local.coordinates.last()
+   steps.add(RouteAndSearchManager.NavigationStep("Начинайте движение","Қозғалысты бастаңыз",first.first,first.second,0.0,"depart","", -1))
+   for(i in 1 until local.coordinates.size-1){
+    val a=local.coordinates[i-1];val b=local.coordinates[i];val c=local.coordinates[i+1]
+    val before=bearing(a.first,a.second,b.first,b.second)
+    val after=bearing(b.first,b.second,c.first,c.second)
+    var delta=(after-before+540.0)%360.0-180.0
+    if(kotlin.math.abs(delta)>=38.0){
+     val modifier=if(delta>0)"right" else "left"
+     val ru=if(modifier=="right")"Поверните направо" else "Поверните налево"
+     val kk=if(modifier=="right")"Оңға бұрылыңыз" else "Солға бұрылыңыз"
+     steps.add(RouteAndSearchManager.NavigationStep(ru,kk,b.first,b.second,0.0,"turn",modifier,-1))
+    }
+   }
+   steps.add(RouteAndSearchManager.NavigationStep("Вы прибыли в пункт назначения","Межелі жерге жеттіңіз",last.first,last.second,0.0,"arrive","",-1))
+   listOf(RouteAndSearchManager.RouteResult(points,local.distanceMeters.toDouble(),local.durationSeconds.toDouble(),steps))
+  }catch(localError:Exception){
+   setStatus("Локальный маршрут недоступен; используем резервный маршрут")
+   routes.buildRoutes(start,end)
+  }
+ }
+ private fun bearing(lat1:Double,lon1:Double,lat2:Double,lon2:Double):Double{
+  val p1=Math.toRadians(lat1);val p2=Math.toRadians(lat2);val dl=Math.toRadians(lon2-lon1)
+  return (Math.toDegrees(kotlin.math.atan2(kotlin.math.sin(dl)*kotlin.math.cos(p2),kotlin.math.cos(p1)*kotlin.math.sin(p2)-kotlin.math.sin(p1)*kotlin.math.cos(p2)*kotlin.math.cos(dl)))+360.0)%360.0
  }
  private fun applyRoute(index:Int,keepNavigation:Boolean){
   val result=alternatives.getOrNull(index)?:return
@@ -224,7 +282,7 @@ class MainActivity : AppCompatActivity() {
   setStatus("Отклонение от маршрута: ${deviation.toInt()} м. Перестраиваем…")
   lifecycleScope.launch{
    try{
-    val found=withContext(Dispatchers.IO){routes.buildRoutes(point,end)}
+    val found=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(point,end)}
     if(found.isEmpty())error("Новый маршрут не найден")
     alternatives=found;applyRoute(0,true);voice.speakEvent(40,"Маршрут перестроен");setStatus("Маршрут перестроен")
    }catch(e:Exception){setStatus("Перестроение не удалось; старый маршрут сохранён")}
