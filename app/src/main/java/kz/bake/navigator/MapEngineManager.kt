@@ -302,7 +302,8 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    val headingDifference=travelBearing?.let{angularDifference(it,segmentBearing)}?:0.0
    if(d<bestDistanceSquared-4.0||(kotlin.math.abs(d-bestDistanceSquared)<=4.0&&headingDifference<bestHeadingDifference)){
     bestDistanceSquared=d;bestHeadingDifference=headingDifference
-    result=RouteMatch(LatLng(position.latitude+py/latScale,position.longitude+px/lonScale),segmentBearing,i,kotlin.math.sqrt(d))
+    // x is latitude and y is longitude in the local metric projection.
+    result=RouteMatch(LatLng(position.latitude+px/latScale,position.longitude+py/lonScale),segmentBearing,i,kotlin.math.sqrt(d))
    }
   }
   return result?.takeIf{it.distanceMeters<=maxDistanceMeters}
@@ -330,30 +331,16 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private fun angularDifference(a:Double,b:Double):Double=kotlin.math.abs(((a-b+540.0)%360.0)-180.0)
  fun setRouteAhead(points:List<Point>,position:LatLng,matchedSegmentIndex:Int?=null){
   if(points.size<2)return
-  val now=android.os.SystemClock.elapsedRealtime()
-  val latScale=111320.0;val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
-  val fromIndex=(routeAheadSegment-12).coerceAtLeast(0);val toIndex=(routeAheadSegment+240).coerceAtMost(points.lastIndex-1)
-  var bestDistance=Double.MAX_VALUE;var bestIndex=fromIndex;var bestPoint:Point?=null
-  if(matchedSegmentIndex!=null&&matchedSegmentIndex in points.indices&&matchedSegmentIndex<points.lastIndex){
-   bestIndex=matchedSegmentIndex;bestPoint=Point.fromLngLat(position.longitude,position.latitude)
+  // Keep the green route exactly on its original road-graph geometry.
+  // Progress updates must never replace its start with a GPS-derived point.
+  if(matchedSegmentIndex!=null&&matchedSegmentIndex>=0){
+   routeAheadSegment=matchedSegmentIndex.coerceAtMost(points.lastIndex-1)
   }
-  for(i in if(bestPoint!=null) 1..0 else fromIndex..toIndex){
-   val a=points[i];val b=points[i+1]
-   val ax=(a.latitude()-position.latitude)*latScale;val ay=(a.longitude()-position.longitude)*lonScale
-   val bx=(b.latitude()-position.latitude)*latScale;val by=(b.longitude()-position.longitude)*lonScale
-   val dx=bx-ax;val dy=by-ay;val length=dx*dx+dy*dy
-   if(length<0.001)continue
-   val t=(-(ax*dx+ay*dy)/length).coerceIn(0.0,1.0)
-   val px=ax+t*dx;val py=ay+t*dy;val distance=px*px+py*py
-   if(distance<bestDistance){bestDistance=distance;bestIndex=i;bestPoint=Point.fromLngLat(a.longitude()+(b.longitude()-a.longitude())*t,a.latitude()+(b.latitude()-a.latitude())*t)}
-  }
-  val startPoint=bestPoint?:return
-  routeAheadSegment=bestIndex;lastRouteAheadAt=now;lastRouteAheadPosition=position
-  val remaining=ArrayList<Point>(points.size-bestIndex);remaining.add(startPoint)
-  for(i in (bestIndex+1)..points.lastIndex)remaining.add(points[i])
-  if(remaining.size>=2)setRouteWithoutReset(remaining)
+  lastRouteAheadAt=android.os.SystemClock.elapsedRealtime()
+  lastRouteAheadPosition=position
   trimAlternativeRoutes(position)
  }
+
  private fun trimAlternativeRoutes(position:LatLng){
   if(!alternativeRoutesVisible||alternativeRoutePoints.isEmpty())return
   val latScale=111320.0;val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
@@ -493,6 +480,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   s.addImage("bake-gps-direction",arrow)
   s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
    iconImage("bake-gps-direction"),iconSize(1.8f),iconRotate(Expression.get("bearing")),
+   iconAnchor(Property.ICON_ANCHOR_CENTER),iconOffset(arrayOf(0f,0f)),
    iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),iconAllowOverlap(true),iconIgnorePlacement(true)
   ))
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
