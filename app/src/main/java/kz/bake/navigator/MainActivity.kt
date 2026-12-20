@@ -82,6 +82,7 @@ class MainActivity : AppCompatActivity() {
  private val navigationLinearInterpolator=LinearInterpolator()
  private var navigationVisualProgressMeters=0.0
  private var navigationCorrectionMeters=0.0
+ private var navigationCorrectionElapsedMs=0.0
  private var navigationSpeedMps=0.0
  private var navigationLastTickAt=0L
  private var navigationLastLocation:Location?=null
@@ -95,10 +96,11 @@ class MainActivity : AppCompatActivity() {
    navigationLastTickAt=now
    navigationVisualProgressMeters+=navigationSpeedMps*dt
    if(kotlin.math.abs(navigationCorrectionMeters)>0.01){
-    val fraction=navigationLinearInterpolator.getInterpolation((dt/0.36).coerceIn(0.0,1.0).toFloat()).toDouble()
-    val correction=navigationCorrectionMeters*fraction
+    val previousFraction=(navigationCorrectionElapsedMs/360.0).coerceIn(0.0,1.0)
+    navigationCorrectionElapsedMs=(navigationCorrectionElapsedMs+dt*1000.0).coerceAtMost(360.0)
+    val nextFraction=navigationLinearInterpolator.getInterpolation((navigationCorrectionElapsedMs/360.0).toFloat()).toDouble()
+    val correction=navigationCorrectionMeters*(nextFraction-previousFraction)
     navigationVisualProgressMeters+=correction
-    navigationCorrectionMeters-=correction
    }
    val frame=pointAtRouteProgress(navigationVisualProgressMeters)
    if(frame!=null){
@@ -634,6 +636,7 @@ class MainActivity : AppCompatActivity() {
   if(speedKmh>10.0&&match!=null){
    if(navigationLastTickAt==0L){navigationVisualProgressMeters=match.routeProgressMeters;navigationCorrectionMeters=0.0}
    else navigationCorrectionMeters=match.routeProgressMeters-navigationVisualProgressMeters
+   navigationCorrectionElapsedMs=0.0
    routeMagnet.cancelAnimation()
    navigationLastTickAt=android.os.SystemClock.elapsedRealtime()
    navigationMotionHandler.removeCallbacks(navigationMotionTicker)
@@ -642,6 +645,7 @@ class MainActivity : AppCompatActivity() {
    navigationMotionHandler.removeCallbacks(navigationMotionTicker)
    navigationLastTickAt=0L
    navigationCorrectionMeters=0.0
+   navigationCorrectionElapsedMs=0.0
   }
  }
  private fun processGpsFix(loc:Location,p:LatLng){
