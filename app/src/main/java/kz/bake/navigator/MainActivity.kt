@@ -538,14 +538,24 @@ class MainActivity : AppCompatActivity() {
     }
    }
   }
+  updateMapActionStackPosition()
  }
  private fun updateMapActionStackPosition(){
   if(!::mapActionStack.isInitialized||!::routeCard.isInitialized)return
   mapActionStack.post{
    val params=mapActionStack.layoutParams as? android.widget.FrameLayout.LayoutParams?:return@post
    val density=resources.displayMetrics.density
-   val panelHeight=if(routeCard.visibility==View.VISIBLE)routeCard.height else 0
-   params.bottomMargin=panelHeight+(36*density).toInt()
+   if(navigating){
+    val indicators=findViewById<View>(R.id.speedIndicators)
+    params.gravity=android.view.Gravity.TOP or android.view.Gravity.END
+    params.topMargin=indicators.top+indicators.height+(12*density).toInt()
+    params.bottomMargin=0
+   }else{
+    val panelHeight=if(routeCard.visibility==View.VISIBLE)routeCard.height else 0
+    params.gravity=android.view.Gravity.BOTTOM or android.view.Gravity.END
+    params.topMargin=0
+    params.bottomMargin=panelHeight+(36*density).toInt()
+   }
    mapActionStack.layoutParams=params
   }
  }
