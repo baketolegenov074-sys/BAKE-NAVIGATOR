@@ -81,8 +81,8 @@ class RouteMagnet {
                 bestHeadingDifference = headingDifference
                 bestMatch = Match(
                     position = LatLng(
-                        gps.latitude + projectedY / latScale,
-                        gps.longitude + projectedX / lonScale
+                        gps.latitude + projectedX / latScale,
+                        gps.longitude + projectedY / lonScale
                     ),
                     bearing = segmentBearing,
                     segmentIndex = index,
