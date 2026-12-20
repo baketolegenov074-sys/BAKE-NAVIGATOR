@@ -48,6 +48,39 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    return when(mode){"night"->true;"day"->false;else->systemNight||nightByClock}
   }
   fun styleUrlFor(context:Context)=if(isNightMode(context))DARK_STYLE_URL else STYLE_URL
+  fun themedStyleBuilder(night:Boolean,onReady:(Style.Builder)->Unit){
+  if(!night){onReady(Style.Builder().fromUri(STYLE_URL));return}
+  Thread{
+   try{
+    val styleClient=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
+    val raw=styleClient.newCall(Request.Builder().url(DARK_STYLE_URL).build()).execute().use{response->
+     if(!response.isSuccessful)throw IllegalStateException("Night style unavailable")
+     response.body?.string()?:throw IllegalStateException("Empty night style")
+    }
+    val json=JSONObject(raw)
+    val layers=json.optJSONArray("layers")?:JSONArray()
+    for(i in 0 until layers.length()){
+     val layer=layers.optJSONObject(i)?:continue
+     val id=layer.optString("id").lowercase()
+     val source=layer.optString("source-layer").lowercase()
+     val type=layer.optString("type")
+     val paint=layer.optJSONObject("paint")?:JSONObject().also{layer.put("paint",it)}
+     if(type=="background")paint.put("background-color","#1C2331")
+     if(type=="fill"&&(source.contains("building")||id.contains("building"))){
+      paint.put("fill-color","#252E40");paint.put("fill-outline-color","#344054")
+     }
+     if(type=="line"&&(source.contains("transportation")||id.contains("road")||id.contains("transportation"))){
+      if(id.contains("casing")||id.contains("outline"))paint.put("line-color","#111827")
+      else paint.put("line-color","#4E5D78")
+     }
+     if(type=="symbol"&&(source.contains("transportation_name")||source.contains("housenumber")||id.contains("label"))){
+      paint.put("text-color","#E2E8F0");paint.put("text-halo-color","#111827");paint.put("text-halo-width",1.5)
+     }
+    }
+    Handler(Looper.getMainLooper()).post{onReady(Style.Builder().fromJson(json.toString()))}
+   }catch(_:Exception){Handler(Looper.getMainLooper()).post{onReady(Style.Builder().fromUri(DARK_STYLE_URL))}}
+  }.start()
+ }
   fun initializeSdk(context:Context){MapLibre.getInstance(context)}
  }
  var map:MapLibreMap?=null;private set
@@ -142,38 +175,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    loadOsmFeaturesIfNeeded()
   }}
  }
- private fun themedStyleBuilder(night:Boolean,onReady:(Style.Builder)->Unit){
-  if(!night){onReady(Style.Builder().fromUri(STYLE_URL));return}
-  Thread{
-   try{
-    val raw=http.newCall(Request.Builder().url(DARK_STYLE_URL).build()).execute().use{response->
-     if(!response.isSuccessful)throw IllegalStateException("Night style unavailable")
-     response.body?.string()?:throw IllegalStateException("Empty night style")
-    }
-    val json=JSONObject(raw)
-    val layers=json.optJSONArray("layers")?:JSONArray()
-    for(i in 0 until layers.length()){
-     val layer=layers.optJSONObject(i)?:continue
-     val id=layer.optString("id").lowercase()
-     val source=layer.optString("source-layer").lowercase()
-     val type=layer.optString("type")
-     val paint=layer.optJSONObject("paint")?:JSONObject().also{layer.put("paint",it)}
-     if(type=="background")paint.put("background-color","#1C2331")
-     if(type=="fill"&&(source.contains("building")||id.contains("building"))){
-      paint.put("fill-color","#252E40");paint.put("fill-outline-color","#344054")
-     }
-     if(type=="line"&&(source.contains("transportation")||id.contains("road")||id.contains("transportation"))){
-      if(id.contains("casing")||id.contains("outline"))paint.put("line-color","#111827")
-      else paint.put("line-color","#4E5D78")
-     }
-     if(type=="symbol"&&(source.contains("transportation_name")||source.contains("housenumber")||id.contains("label"))){
-      paint.put("text-color","#E2E8F0");paint.put("text-halo-color","#111827");paint.put("text-halo-width",1.5)
-     }
-    }
-    Handler(Looper.getMainLooper()).post{onReady(Style.Builder().fromJson(json.toString()))}
-   }catch(_:Exception){Handler(Looper.getMainLooper()).post{onReady(Style.Builder().fromUri(DARK_STYLE_URL))}}
-  }.start()
- }
+
  private fun restoreOverlaySources(style:Style){
   val route=style.getSourceAs<GeoJsonSource>("route-source")
   if(routeGeometry.size>=2)route?.setGeoJson(LineString.fromLngLats(routeGeometry))
