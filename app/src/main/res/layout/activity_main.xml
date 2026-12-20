@@ -49,7 +49,7 @@
                 android:layout_width="42dp"
                 android:layout_height="42dp"
                 android:background="@drawable/bg_round_map_button"
-            android:backgroundTint="@null"
+                android:backgroundTint="@null"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:padding="0dp"
@@ -95,7 +95,7 @@
         android:layout_marginStart="12dp"
         android:layout_marginTop="78dp"
         android:background="@drawable/bg_round_map_button"
-            android:backgroundTint="@null"
+        android:backgroundTint="@null"
         android:elevation="10dp"
         android:minWidth="0dp"
         android:minHeight="0dp"
@@ -111,8 +111,8 @@
         android:layout_marginTop="78dp"
         android:layout_marginEnd="12dp"
         android:elevation="10dp"
-        android:gravity="center"
-        android:orientation="vertical">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <TextView
             android:id="@+id/tvSpeedLimit"
@@ -125,26 +125,27 @@
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/tvSpeed"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:text="0"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
             android:background="@drawable/bg_info_card"
+            android:gravity="center"
             android:paddingStart="5dp"
             android:paddingEnd="5dp"
             android:text="КМ/Ч"
             android:textColor="#222222"
             android:textSize="9sp" />
+
+        <TextView
+            android:id="@+id/tvSpeed"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:gravity="center"
+            android:text="0"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
 
     </LinearLayout>
 
