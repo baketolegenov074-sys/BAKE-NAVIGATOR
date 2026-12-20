@@ -41,6 +41,11 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var markerAnimator:ValueAnimator?=null
  private var displayedMarker:LatLng?=null
  private var displayedBearing=0.0
+ private var lastRouteAheadAt=0L
+ private var lastRouteAheadPosition:LatLng?=null
+ private var routeAheadSegment=0
+ private var lastFollowAt=0L
+ private var lastFollowPosition:LatLng?=null
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onReady:()->Unit){
@@ -97,45 +102,48 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  fun clearSimulationMarker(){
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))}
  }
- fun setRoute(points:List<Point>){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}}
+ fun setRoute(points:List<Point>){
+  routeAheadSegment=0;lastRouteAheadAt=0L;lastRouteAheadPosition=null
+  map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
+ }
  fun setRouteAhead(points:List<Point>,position:LatLng){
   if(points.size<2)return
-  val latScale=111320.0
-  val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
-  var bestDistance=Double.MAX_VALUE
-  var bestIndex=0
-  var bestT=0.0
-  var bestPoint:Point?=null
-  for(i in 0 until points.lastIndex){
+  val now=android.os.SystemClock.elapsedRealtime();val previous=lastRouteAheadPosition
+  if(previous!=null){
+   val moved=FloatArray(1);android.location.Location.distanceBetween(previous.latitude,previous.longitude,position.latitude,position.longitude,moved)
+   if(now-lastRouteAheadAt<1200L&&moved[0]<5f)return
+  }
+  val latScale=111320.0;val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
+  val fromIndex=(routeAheadSegment-12).coerceAtLeast(0);val toIndex=(routeAheadSegment+240).coerceAtMost(points.lastIndex-1)
+  var bestDistance=Double.MAX_VALUE;var bestIndex=fromIndex;var bestPoint:Point?=null
+  for(i in fromIndex..toIndex){
    val a=points[i];val b=points[i+1]
-   val ax=(a.latitude()-position.latitude)*latScale
-   val ay=(a.longitude()-position.longitude)*lonScale
-   val bx=(b.latitude()-position.latitude)*latScale
-   val by=(b.longitude()-position.longitude)*lonScale
-   val dx=bx-ax;val dy=by-ay
-   val length=dx*dx+dy*dy
+   val ax=(a.latitude()-position.latitude)*latScale;val ay=(a.longitude()-position.longitude)*lonScale
+   val bx=(b.latitude()-position.latitude)*latScale;val by=(b.longitude()-position.longitude)*lonScale
+   val dx=bx-ax;val dy=by-ay;val length=dx*dx+dy*dy
    if(length<0.001)continue
    val t=(-(ax*dx+ay*dy)/length).coerceIn(0.0,1.0)
-   val px=ax+t*dx;val py=ay+t*dy
-   val distance=px*px+py*py
-   if(distance<bestDistance){
-    bestDistance=distance;bestIndex=i;bestT=t
-    bestPoint=Point.fromLngLat(
-     a.longitude()+(b.longitude()-a.longitude())*t,
-     a.latitude()+(b.latitude()-a.latitude())*t
-    )
-   }
+   val px=ax+t*dx;val py=ay+t*dy;val distance=px*px+py*py
+   if(distance<bestDistance){bestDistance=distance;bestIndex=i;bestPoint=Point.fromLngLat(a.longitude()+(b.longitude()-a.longitude())*t,a.latitude()+(b.latitude()-a.latitude())*t)}
   }
-  val start=bestPoint?:return
-  val remaining=ArrayList<Point>()
-  remaining.add(start)
+  val startPoint=bestPoint?:return
+  routeAheadSegment=bestIndex;lastRouteAheadAt=now;lastRouteAheadPosition=position
+  val remaining=ArrayList<Point>(points.size-bestIndex);remaining.add(startPoint)
   for(i in (bestIndex+1)..points.lastIndex)remaining.add(points[i])
-  if(remaining.size<2)remaining.add(points.last())
-  setRoute(remaining)
+  if(remaining.size>=2)setRouteWithoutReset(remaining)
  }
+ private fun setRouteWithoutReset(points:List<Point>){map?.getStyle{s->s.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(LineString.fromLngLats(points))}}
  fun setDestination(p:LatLng?){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("destination-source");if(p==null)src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(p.longitude,p.latitude)))}}
  fun cameraTo(p:LatLng,zoom:Double=14.5){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(0.0).build()),500)}
- fun follow(p:LatLng,bearing:Double){map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(17.0).tilt(50.0).bearing(bearing).build()),250)}
+ fun follow(p:LatLng,bearing:Double){
+  val now=android.os.SystemClock.elapsedRealtime();val previous=lastFollowPosition
+  if(previous!=null&&now-lastFollowAt<900L){
+   val moved=FloatArray(1);android.location.Location.distanceBetween(previous.latitude,previous.longitude,p.latitude,p.longitude,moved)
+   if(moved[0]<4f)return
+  }
+  lastFollowAt=now;lastFollowPosition=p
+  map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(17.0).tilt(50.0).bearing(bearing).build()),220)
+ }
  fun loadLogo(image:ImageView){scope.launch(Dispatchers.IO){try{
   val bytes=http.newCall(Request.Builder().url("https://www.maptoolkit.org/assets/maptoolkit-attribution.png").header("User-Agent","BAKE-Navigator/1.0").build()).execute().use{if(!it.isSuccessful)return@launch;it.body?.bytes()?:return@launch}
   val bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?:return@launch
