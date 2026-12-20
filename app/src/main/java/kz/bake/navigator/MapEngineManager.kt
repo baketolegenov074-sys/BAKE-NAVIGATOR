@@ -288,7 +288,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  }
  data class RouteMatch(val position:LatLng,val bearing:Double,val segmentIndex:Int,val distanceMeters:Double)
  fun snapToRoute(points:List<Point>,position:LatLng):LatLng? = snapToRouteMatch(points,position)?.position
- fun snapToRouteMatch(points:List<Point>,position:LatLng,travelBearing:Double?=null):RouteMatch?{
+ fun snapToRouteMatch(points:List<Point>,position:LatLng,travelBearing:Double?=null,maxDistanceMeters:Double=30.0):RouteMatch?{
   if(points.size<2)return null
   val latScale=111320.0
   val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
@@ -310,7 +310,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
     result=RouteMatch(LatLng(position.latitude+py/latScale,position.longitude+px/lonScale),segmentBearing,i,kotlin.math.sqrt(d))
    }
   }
-  return result?.takeIf{it.distanceMeters<=30.0}
+  return result?.takeIf{it.distanceMeters<=maxDistanceMeters}
  }
  fun routeDirectionDifference(points:List<Point>,position:LatLng,travelBearing:Double):Double?{
   if(points.size<2)return null
@@ -429,8 +429,8 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  }catch(_:Exception){}}}
  private fun addLayers(s:Style){
   s.addSource(GeoJsonSource("route-alt-source-1"));s.addSource(GeoJsonSource("route-alt-source-2"))
-  s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#8E44AD")),lineWidth(5f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
-  s.addLayer(LineLayer("route-alt-layer-2","route-alt-source-2").withProperties(lineColor(Color.parseColor("#64B5F6")),lineWidth(5f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(LineLayer("route-alt-layer-2","route-alt-source-2").withProperties(lineColor(Color.parseColor("#64B5F6")),lineWidth(5f),lineOpacity(0.95f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#8E44AD")),lineWidth(5f),lineOpacity(0.95f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#2EAD55")),lineWidth(16f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-connector-source"))
   s.addLayer(LineLayer("destination-connector-layer","destination-connector-source").withProperties(
