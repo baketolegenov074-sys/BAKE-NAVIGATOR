@@ -140,7 +140,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                 val edgeBase = edgesOffset.toInt() + edgeIndex * 16
                 val next = data.getInt(edgeBase)
                 val distance = data.getInt(edgeBase + 4).toLong() and 0xffffffffL
-                val speed = data.getShort(edgeBase + 8).toInt() and 0xffff
+                val speed = normalizeSpeedKmh(data.getShort(edgeBase + 8).toInt() and 0xffff)
                 if (speed == 0) continue
                 val nextCost = current.cost + distance
                 if (nextCost < (distances[next] ?: Long.MAX_VALUE)) {
@@ -175,7 +175,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         for ((edgePosition, edgeIndex) in routeEdges.withIndex()) {
             val base = edgesOffset.toInt() + edgeIndex * 16
             val distance = data.getInt(base + 4).toLong() and 0xffffffffL
-            val speed = (data.getShort(base + 8).toInt() and 0xffff).coerceAtLeast(1)
+            val speed = normalizeSpeedKmh(data.getShort(base + 8).toInt() and 0xffff).coerceAtLeast(1)
             if (originSnap == null || edgePosition > 0) duration += ceil(distance * 3.6 / speed).toLong()
             val nameIndex = data.getInt(base + 10)
             val roadName = names.getOrNull(nameIndex).orEmpty()
@@ -186,7 +186,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         } + initialDistance
         val segmentSpeedsKmh = routeEdges.map { edgeIndex ->
             val edgeBase = edgesOffset.toInt() + edgeIndex * 16
-            data.getShort(edgeBase + 8).toInt() and 0xffff
+            normalizeSpeedKmh(data.getShort(edgeBase + 8).toInt() and 0xffff)
         }
         return Route(coordinates, routedDistance, duration, roadNames, routeEdges, segmentSpeedsKmh)
     }
@@ -211,6 +211,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         }
         return listOf(primary) + candidates.sortedBy { it.distanceMeters }.take(2)
     }
+
+    private fun normalizeSpeedKmh(speedKmh: Int): Int = if (speedKmh == 80) 60 else speedKmh
 
     data class RoadSnap(val latitude: Double, val longitude: Double, val bearing: Double, val distanceMeters: Double, val fromNode: Int, val toNode: Int, val fraction: Double, val edgeIndex: Int, val edgeDistance: Long, val speedKmh: Int, val nameIndex: Int)
 
@@ -255,7 +257,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                 for (j in 0 until count) {
                     val edgeBase = edgesOffset.toInt() + (first + j) * 16
                     val target = data.getInt(edgeBase)
-                    val speed = data.getShort(edgeBase + 8).toInt() and 0xffff
+                    val speed = normalizeSpeedKmh(data.getShort(edgeBase + 8).toInt() and 0xffff)
                     if (speed == 0 || target !in 0 until nodeCount) continue
                     val targetBase = nodesOffset.toInt() + target * 40
                     val bLat = data.getDouble(targetBase + 8)
