@@ -40,6 +40,7 @@ class MainActivity : AppCompatActivity() {
  private lateinit var goButton:Button
  private lateinit var debugText:TextView
  private lateinit var speedText:TextView
+ private lateinit var speedLimitText:TextView
  private lateinit var routeOptionsView:LinearLayout
  private lateinit var voiceLanguageButton:Button
  private lateinit var mapEngine:MapEngineManager
@@ -126,7 +127,8 @@ class MainActivity : AppCompatActivity() {
   mapView=findViewById(R.id.mapView);searchInput=findViewById(R.id.searchInput);suggestions=findViewById(R.id.suggestions)
   searchPanel=findViewById(R.id.searchPanel);showSearchButton=findViewById(R.id.btnShowSearch)
   routeCard=findViewById(R.id.routeCard);routeInfo=findViewById(R.id.routeInfo);goButton=findViewById(R.id.btnGo);debugText=findViewById(R.id.tvDebug)
-  speedText=findViewById(R.id.tvSpeed);routeOptionsView=findViewById(R.id.routeOptions);voiceLanguageButton=findViewById(R.id.btnVoiceLanguage)
+  speedText=findViewById(R.id.tvSpeed);speedLimitText=findViewById(R.id.tvSpeedLimit);routeOptionsView=findViewById(R.id.routeOptions);voiceLanguageButton=findViewById(R.id.btnVoiceLanguage)
+  styleSpeedIndicators()
   listOf(R.id.btnMenu,R.id.btnSearchClear,R.id.btnMyLocation,R.id.btnVoiceLanguage).forEach{id->
     findViewById<Button>(id).apply{backgroundTintList=null;background=ContextCompat.getDrawable(this@MainActivity,R.drawable.bg_round_map_button);setTextColor(Color.rgb(35,35,35))}
    }
@@ -150,7 +152,7 @@ class MainActivity : AppCompatActivity() {
   findViewById<View>(R.id.maptoolkitCredit).setOnClickListener{openCredit("https://maptoolkit.com/copyright")}
   findViewById<View>(R.id.osmCredit).setOnClickListener{openCredit("https://www.openstreetmap.org/copyright")}
   setupSearch();setupControls()
-  mapEngine.initialize(mapView,{p->hideKeyboard();searchInput.clearFocus();requestRoute(p)},{checkLocationPermission();setStatus("Карта готова")})
+  mapEngine.initialize(mapView,{p->hideKeyboard();searchInput.clearFocus();requestRoute(p)},{index->if(index in alternatives.indices)applyRoute(index,navigating)},{checkLocationPermission();setStatus("Карта готова")})
  }
  private fun openCredit(url:String){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)))}
 
@@ -489,13 +491,19 @@ class MainActivity : AppCompatActivity() {
    refreshSpeedLimit(loc)
    val speed=if(loc.hasSpeed()&&loc.speed.isFinite())(loc.speed*3.6f).toInt().coerceAtLeast(0) else locationManager.speedKmh.coerceAtLeast(0f).toInt()
    val limit=speedLimitKmh
-   speedText.text=if(limit!=null)"$speed км/ч\nЛимит $limit" else "$speed км/ч\nЛимит —"
-   speedText.setTextColor(if(limit!=null&&speed>limit+5)Color.RED else Color.BLACK)
+   speedText.text=speed.toString()
+   speedLimitText.text=limit?.toString()?:"—"
+   speedText.background=android.graphics.drawable.GradientDrawable().apply{shape=android.graphics.drawable.GradientDrawable.OVAL;setColor(if(limit!=null&&speed>limit+5)Color.rgb(183,28,28) else Color.rgb(23,105,210));setStroke((2*resources.displayMetrics.density).toInt(),Color.WHITE)}
    if(navigating&&limit!=null&&speed>limit+5&&System.currentTimeMillis()-lastOverspeedAnnouncementAt>30000L){
     lastOverspeedAnnouncementAt=System.currentTimeMillis()
     if(voiceLanguage=="kk")voice.speakSpeedLimit(limit) else voice.speak("Внимание. Ограничение скорости $limit километров в час")
    }
    debugText.text="GPS ±${loc.accuracy.toInt()} м  ·  ${if(navigating)"Ведение" else "Ожидание"}"
+ }
+ private fun styleSpeedIndicators(){
+  val density=resources.displayMetrics.density
+  speedText.apply{gravity=android.view.Gravity.CENTER;textSize=19f;setTypeface(typeface,android.graphics.Typeface.BOLD);background=android.graphics.drawable.GradientDrawable().apply{shape=android.graphics.drawable.GradientDrawable.OVAL;setColor(Color.rgb(23,105,210));setStroke((2*density).toInt(),Color.WHITE)};setTextColor(Color.WHITE)}
+  speedLimitText.apply{gravity=android.view.Gravity.CENTER;textSize=19f;setTypeface(typeface,android.graphics.Typeface.BOLD);background=android.graphics.drawable.GradientDrawable().apply{shape=android.graphics.drawable.GradientDrawable.OVAL;setColor(Color.WHITE);setStroke((3*density).toInt(),Color.rgb(211,47,47))};setTextColor(Color.BLACK)}
  }
  private fun hideKeyboard(){(getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(searchInput.windowToken,0)}
  private fun setStatus(message:String){lastStatus=message;if(::debugText.isInitialized)debugText.text=message}
