@@ -195,12 +195,8 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   for(index in 0..1){
    val points=if(alternativeRoutesVisible)alternativeRoutePoints.getOrNull(index) else null
    val sourceId=if(index==0)"route-alt-source-1" else "route-alt-source-2"
-   val source = style.getSourceAs<GeoJsonSource>(sourceId)
-   if (points != null && points.size >= 2) {
-    source?.setGeoJson(LineString.fromLngLats(points))
-   } else {
-    source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
-   }
+   val source=style.getSourceAs<GeoJsonSource>(sourceId)
+   source?.setGeoJson(alternativeRouteFeatureCollection(points,routeGeometry))
   }
   val destinationSource = style.getSourceAs<GeoJsonSource>("destination-source")
   if (destinationPosition != null) {
@@ -254,8 +250,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    for(i in ids.indices){
     val source=s.getSourceAs<GeoJsonSource>(ids[i])?:continue
     val points=alternativeRoutePoints.getOrNull(i)
-    if(points==null||points.size<2)source.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
-    else source.setGeoJson(LineString.fromLngLats(points))
+    source.setGeoJson(alternativeRouteFeatureCollection(points,routeGeometry))
    }
   }
  }
@@ -386,10 +381,52 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
     for(i in (bestIndex+1)..points.lastIndex)remaining.add(points[i])
     val sourceId=ids.getOrNull(routeIndex)?:continue
     val source=style.getSourceAs<GeoJsonSource>(sourceId)
-     if(remaining.size>=2)source?.setGeoJson(LineString.fromLngLats(remaining))
-     else source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+     source?.setGeoJson(alternativeRouteFeatureCollection(remaining,routeGeometry))
    }
   }
+ }
+ // Draw only detour sections separated from the primary route by at least 50 metres.
+ private fun alternativeRouteFeatureCollection(points:List<Point>?,primary:List<Point>):FeatureCollection{
+  if(points==null||points.size<2||primary.size<2)return FeatureCollection.fromFeatures(emptyArray())
+  val fragments=ArrayList<List<Point>>()
+  var current=ArrayList<Point>()
+  for(point in points){
+   if(distanceToRouteMeters(point,primary)>=50.0){
+    if(current.isEmpty()||current.last()!=point)current.add(point)
+   }else{
+    if(current.size>=2&&polylineLengthMeters(current)>=35.0)fragments.add(current)
+    current=ArrayList()
+   }
+  }
+  if(current.size>=2&&polylineLengthMeters(current)>=35.0)fragments.add(current)
+  return FeatureCollection.fromFeatures(fragments.map{Feature.fromGeometry(LineString.fromLngLats(it))})
+ }
+ private fun distanceToRouteMeters(point:Point,route:List<Point>):Double{
+  val latScale=111320.0
+  val lonScale=latScale*kotlin.math.cos(Math.toRadians(point.latitude()))
+  var best=Double.MAX_VALUE
+  for(i in 0 until route.lastIndex){
+   val a=route[i];val b=route[i+1]
+   val ax=(a.latitude()-point.latitude())*latScale
+   val ay=(a.longitude()-point.longitude())*lonScale
+   val bx=(b.latitude()-point.latitude())*latScale
+   val by=(b.longitude()-point.longitude())*lonScale
+   val dx=bx-ax;val dy=by-ay;val length=dx*dx+dy*dy
+   if(length<0.001)continue
+   val t=(-(ax*dx+ay*dy)/length).coerceIn(0.0,1.0)
+   best=minOf(best,kotlin.math.hypot(ax+t*dx,ay+t*dy))
+  }
+  return best
+ }
+ private fun polylineLengthMeters(points:List<Point>):Double{
+  var total=0.0
+  for(i in 0 until points.lastIndex){
+   val a=points[i];val b=points[i+1]
+   val latScale=111320.0
+   val lonScale=latScale*kotlin.math.cos(Math.toRadians((a.latitude()+b.latitude())/2.0))
+   total+=kotlin.math.hypot((b.latitude()-a.latitude())*latScale,(b.longitude()-a.longitude())*lonScale)
+  }
+  return total
  }
  private fun setRouteWithoutReset(points:List<Point>){
   routeGeometry=points.toList()
