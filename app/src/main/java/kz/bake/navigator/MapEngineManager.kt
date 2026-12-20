@@ -1,6 +1,10 @@
 package kz.bake.navigator
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.widget.ImageView
 import androidx.lifecycle.LifecycleCoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +23,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.*
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.*
@@ -46,8 +51,10 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   // Display may be road-snapped; all navigation calculations keep the raw GPS fix.
   val position=displayPosition?:LatLng(location.latitude,location.longitude)
   val point=Point.fromLngLat(position.longitude,position.latitude)
+  val feature=Feature.fromGeometry(point)
+  feature.addNumberProperty("bearing",if(location.hasBearing())location.bearing.toDouble() else 0.0)
   map?.getStyle { style ->
-   style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(Feature.fromGeometry(point))
+   style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(feature)
   }
  }
  fun setSimulationMarker(point:LatLng){
@@ -68,7 +75,18 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private fun addLayers(s:Style){
   s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(7f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
-  s.addSource(GeoJsonSource("gps-position-source"));s.addLayer(CircleLayer("gps-position-layer","gps-position-source").withProperties(circleColor(Color.parseColor("#1976D2")),circleRadius(6f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
+  s.addSource(GeoJsonSource("gps-position-source"))
+  val arrow=Bitmap.createBitmap(72,72,Bitmap.Config.ARGB_8888)
+  val canvas=Canvas(arrow)
+  val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.parseColor("#1769D2");style=Paint.Style.FILL}
+  val outline=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.WHITE;style=Paint.Style.STROKE;strokeWidth=6f}
+  val arrowPath=Path().apply{moveTo(36f,5f);lineTo(62f,64f);lineTo(36f,51f);lineTo(10f,64f);close()}
+  canvas.drawPath(arrowPath,outline);canvas.drawPath(arrowPath,paint)
+  s.addImage("bake-gps-direction",arrow)
+  s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
+   iconImage("bake-gps-direction"),iconSize(0.72f),iconRotate(Expression.get("bearing")),
+   iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),iconAllowOverlap(true),iconIgnorePlacement(true)
+  ))
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("osm-parking-source"));s.addSource(GeoJsonSource("osm-signals-source"))
   val p=CircleLayer("osm-parking-circles","osm-parking-source").withProperties(circleColor(Color.parseColor("#1565C0")),circleRadius(7f),circleStrokeColor(Color.WHITE),circleStrokeWidth(1.5f));p.setMinZoom(14f);s.addLayer(p)
