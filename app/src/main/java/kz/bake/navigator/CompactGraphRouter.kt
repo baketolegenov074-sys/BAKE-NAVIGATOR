@@ -112,7 +112,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
 
     fun calculate(
         startLat: Double, startLon: Double, endLat: Double, endLon: Double,
-        excludedEdgeIndex: Int? = null, endRoadName: String? = null
+        excludedEdgeIndex: Int? = null, endRoadName: String? = null,
+        excludedEdgeIndices: Set<Int> = emptySet()
     ): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
         val originSnap = snapToRoad(startLat, startLon, 100.0)
@@ -141,7 +142,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             val count = data.getInt(nodeBase + 32)
             for (j in 0 until count) {
                 val edgeIndex = first + j
-                if (edgeIndex == excludedEdgeIndex) continue
+                if (edgeIndex == excludedEdgeIndex || edgeIndex in excludedEdgeIndices) continue
                 val edgeBase = edgesOffset.toInt() + edgeIndex * 16
                 val next = data.getInt(edgeBase)
                 val distance = data.getInt(edgeBase + 4).toLong() and 0xffffffffL
@@ -204,28 +205,46 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         return Route(coordinates, routedDistance, duration, roadNames, routeEdges, segmentSpeedsKmh)
     }
 
-    /** Produce genuine graph alternatives by excluding selected directed edges from the best path. */
+    /** Build distinct alternatives by blocking short stretches of the primary route. */
     fun calculateAlternatives(startLat: Double, startLon: Double, endLat: Double, endLon: Double, endRoadName: String? = null): List<Route> {
         val primary = calculate(startLat, startLon, endLat, endLon, endRoadName = endRoadName)
         val edges = primary.edgeIndices
         if (edges.size < 4) return listOf(primary)
-        val candidateEdges = listOf(edges[edges.size / 3], edges[(edges.size * 2) / 3], edges[(edges.size * 4) / 5]).distinct()
+
         val candidates = ArrayList<Route>()
-        for (edge in candidateEdges) {
-            try {
-                val candidate = calculate(startLat, startLon, endLat, endLon, edge, endRoadName)
-                if (candidate.edgeIndices != primary.edgeIndices &&
-                    candidates.none { it.edgeIndices == candidate.edgeIndices } &&
-                    candidate.distanceMeters <= (primary.distanceMeters * 2.5).toLong()
-                ) candidates.add(candidate)
-            } catch (_: Exception) {
-                // A blocked edge may have no viable detour in this part of the graph.
+        val centers = listOf(edges.size / 3, (edges.size * 2) / 3, edges.size / 2)
+        for (center in centers) {
+            // Exclude a continuous section, not just one edge: otherwise A* often
+            // returns the same corridor through the immediately adjacent segment.
+            for (halfWidth in listOf(2, 4, 7)) {
+                val from = (center - halfWidth).coerceAtLeast(1)
+                val to = (center + halfWidth).coerceAtMost(edges.lastIndex - 1)
+                val blocked = edges.subList(from, to + 1).toSet()
+                if (blocked.isEmpty()) continue
+                try {
+                    val candidate = calculate(
+                        startLat, startLon, endLat, endLon,
+                        endRoadName = endRoadName,
+                        excludedEdgeIndices = blocked
+                    )
+                    if (candidate.edgeIndices != primary.edgeIndices &&
+                        candidates.none { it.edgeIndices == candidate.edgeIndices } &&
+                        candidate.distanceMeters <= (primary.distanceMeters * 2.5).toLong()
+                    ) {
+                        candidates.add(candidate)
+                        break
+                    }
+                } catch (_: Exception) {
+                    // Expand the blocked section and retry if no detour exists.
+                }
             }
+            if (candidates.size >= 2) break
         }
         return listOf(primary) + candidates.sortedBy { it.distanceMeters }.take(2)
     }
 
-    private fun normalizeSpeedKmh(speedKmh: Int): Int = if (speedKmh == 80) 60 else speedKmh
+    private fun normalizeSpeedKmh(speedKmh: Int): Int =
+        if (speedKmh == 50 || speedKmh == 80) 60 else speedKmh
 
     data class RoadSnap(val latitude: Double, val longitude: Double, val bearing: Double, val distanceMeters: Double, val fromNode: Int, val toNode: Int, val fraction: Double, val edgeIndex: Int, val edgeDistance: Long, val speedKmh: Int, val nameIndex: Int)
 
