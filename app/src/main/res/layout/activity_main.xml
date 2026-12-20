@@ -91,6 +91,17 @@
         android:text="АДМИН"
         android:textSize="12sp" />
 
+    <Button
+        android:id="@+id/btnLoadOfflineGraph"
+        android:layout_width="wrap_content"
+        android:layout_height="42dp"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="122dp"
+        android:minWidth="0dp"
+        android:text="ГРАФ"
+        android:textSize="12sp" />
+
     <TextView
         android:id="@+id/tvSpeed"
         android:layout_width="wrap_content"
