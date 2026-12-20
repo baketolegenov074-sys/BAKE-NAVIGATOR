@@ -22,7 +22,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         val coordinates: List<Pair<Double, Double>>,
         val distanceMeters: Long,
         val durationSeconds: Long,
-        val roadNames: List<String>
+        val roadNames: List<String>,
+        val edgeIndices: List<Int>
     )
     private data class Candidate(val index: Int, val distance: Double)
     private data class QueueItem(val node: Int, val cost: Long, val estimate: Long)
@@ -108,7 +109,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
     @Synchronized
     fun isReady(): Boolean = mapped != null
 
-    fun calculate(startLat: Double, startLon: Double, endLat: Double, endLon: Double): Route {
+    fun calculate(startLat: Double, startLon: Double, endLat: Double, endLon: Double, excludedEdgeIndex: Int? = null): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
         val originSnap = snapToRoad(startLat, startLon, 100.0)
         val start = if (originSnap != null) Candidate(originSnap.toNode, 0.0) else nearest(data, startLat, startLon)
@@ -134,6 +135,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
             val count = data.getInt(nodeBase + 32)
             for (j in 0 until count) {
                 val edgeIndex = first + j
+                if (edgeIndex == excludedEdgeIndex) continue
                 val edgeBase = edgesOffset.toInt() + edgeIndex * 16
                 val next = data.getInt(edgeBase)
                 val distance = data.getInt(edgeBase + 4).toLong() and 0xffffffffL
@@ -181,7 +183,28 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         val routedDistance = routeEdges.drop(if (originSnap != null) 1 else 0).sumOf { edgeIndex ->
             data.getInt(edgesOffset.toInt() + edgeIndex * 16 + 4).toLong() and 0xffffffffL
         } + initialDistance
-        return Route(coordinates, routedDistance, duration, roadNames)
+        return Route(coordinates, routedDistance, duration, roadNames, routeEdges)
+    }
+
+    /** Produce genuine graph alternatives by excluding selected directed edges from the best path. */
+    fun calculateAlternatives(startLat: Double, startLon: Double, endLat: Double, endLon: Double): List<Route> {
+        val primary = calculate(startLat, startLon, endLat, endLon)
+        val edges = primary.edgeIndices
+        if (edges.size < 4) return listOf(primary)
+        val candidateEdges = listOf(edges[edges.size / 3], edges[(edges.size * 2) / 3], edges[(edges.size * 4) / 5]).distinct()
+        val candidates = ArrayList<Route>()
+        for (edge in candidateEdges) {
+            try {
+                val candidate = calculate(startLat, startLon, endLat, endLon, edge)
+                if (candidate.edgeIndices != primary.edgeIndices &&
+                    candidates.none { it.edgeIndices == candidate.edgeIndices } &&
+                    candidate.distanceMeters <= (primary.distanceMeters * 2.5).toLong()
+                ) candidates.add(candidate)
+            } catch (_: Exception) {
+                // A blocked edge may have no viable detour in this part of the graph.
+            }
+        }
+        return listOf(primary) + candidates.sortedBy { it.distanceMeters }.take(2)
     }
 
     data class RoadSnap(val latitude: Double, val longitude: Double, val bearing: Double, val distanceMeters: Double, val fromNode: Int, val toNode: Int, val fraction: Double, val edgeIndex: Int, val edgeDistance: Long, val speedKmh: Int, val nameIndex: Int)
