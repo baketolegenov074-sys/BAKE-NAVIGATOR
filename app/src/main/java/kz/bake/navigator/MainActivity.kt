@@ -28,6 +28,7 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.geojson.Point
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
  private lateinit var mapView:MapView
@@ -383,12 +384,17 @@ class MainActivity : AppCompatActivity() {
   }
   return bestSpeed?.takeIf{it>0}
  }
+ private fun calibratedSpeedKmh(location:Location):Int{
+  val rawSpeedKmh=if(location.hasSpeed()&&location.speed.isFinite())(location.speed*3.6f).coerceAtLeast(0f) else locationManager.speedKmh.coerceAtLeast(0f)
+  if(rawSpeedKmh<=1f)return 0
+  return if(rawSpeedKmh>10f)(rawSpeedKmh*1.07f).roundToInt() else rawSpeedKmh.roundToInt()
+ }
  private fun applySpeedLimit(limit:Int?,speed:Int,navigatingNow:Boolean){
   if(limit==null||limit<=0)return
   val changed=limit!=speedLimitKmh
   speedLimitKmh=limit
   speedLimitText.text=limit.toString()
-  val overspeed=speed>limit+5
+  val overspeed=speed>=limit+2
   speedText.background=android.graphics.drawable.GradientDrawable().apply{
    shape=android.graphics.drawable.GradientDrawable.OVAL
    setColor(if(overspeed)Color.rgb(183,28,28) else Color.rgb(23,105,210))
@@ -408,7 +414,7 @@ class MainActivity : AppCompatActivity() {
    val limit=withContext(Dispatchers.IO){routes.fetchSpeedLimit(location.latitude,location.longitude,if(location.hasBearing())location.bearing else null)}
    val latest=currentLocation
    if(limit!=null&&latest!=null){
-    val speed=if(latest.hasSpeed()&&latest.speed.isFinite())(latest.speed*3.6f).toInt().coerceAtLeast(0) else locationManager.speedKmh.toInt().coerceAtLeast(0)
+    val speed=calibratedSpeedKmh(latest)
     applySpeedLimit(limit,speed,navigating)
    }
   }
@@ -541,7 +547,7 @@ class MainActivity : AppCompatActivity() {
     val b=if(loc.hasBearing())loc.bearing.toDouble()else mapEngine.map?.cameraPosition?.bearing?:0.0
     mapEngine.follow(snappedDisplayPosition, snappedBearing?:b)
    }
-   val speed=if(loc.hasSpeed()&&loc.speed.isFinite())(loc.speed*3.6f).toInt().coerceAtLeast(0) else locationManager.speedKmh.coerceAtLeast(0f).toInt()
+   val speed=calibratedSpeedKmh(loc)
    val routeSpeed=if(activeNavigation)routeSegmentSpeedKmh(loc) else null
    val localSpeed=localRoadMatch?.speedKmh
    val graphSpeed=routeSpeed?:localSpeed
