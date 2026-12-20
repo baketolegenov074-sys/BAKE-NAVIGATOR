@@ -217,16 +217,15 @@ class AdminActivity : AppCompatActivity() {
             .show()
     }
 
+    override fun onStart() { super.onStart(); mapView.onStart() }
     override fun onResume() {
         super.onResume()
+        mapView.onResume()
         if (::map.isInitialized) {
             applyAdminChrome(MapEngineManager.isNightMode(this))
             applyAdminMapStyle()
         }
     }
-
-    override fun onStart() { super.onStart(); mapView.onStart() }
-    override fun onResume() { super.onResume(); mapView.onResume() }
     override fun onPause() { mapView.onPause(); super.onPause() }
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
