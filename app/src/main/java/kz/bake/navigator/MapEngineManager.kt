@@ -385,20 +385,29 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    }
   }
  }
- // Draw only detour sections separated from the primary route by at least 50 metres.
+ // Sample each alternative segment to catch crossings of the 50m exclusion band.
  private fun alternativeRouteFeatureCollection(points:List<Point>?,primary:List<Point>):FeatureCollection{
   if(points==null||points.size<2||primary.size<2)return FeatureCollection.fromFeatures(emptyArray())
   val fragments=ArrayList<List<Point>>()
   var current=ArrayList<Point>()
-  for(point in points){
-   if(distanceToRouteMeters(point,primary)>=50.0){
-    if(current.isEmpty()||current.last()!=point)current.add(point)
-   }else{
-    if(current.size>=2&&polylineLengthMeters(current)>=35.0)fragments.add(current)
-    current=ArrayList()
+  fun flush(){
+   if(current.size>=2&&polylineLengthMeters(current)>=35.0)fragments.add(current)
+   current=ArrayList()
+  }
+  for(i in 0 until points.lastIndex){
+   val a=points[i];val b=points[i+1]
+   val latScale=111320.0
+   val lonScale=latScale*kotlin.math.cos(Math.toRadians((a.latitude()+b.latitude())/2.0))
+   val segmentLength=kotlin.math.hypot((b.latitude()-a.latitude())*latScale,(b.longitude()-a.longitude())*lonScale)
+   val steps=kotlin.math.ceil(segmentLength/10.0).toInt().coerceAtLeast(1)
+   for(step in 0..steps){
+    if(i>0&&step==0)continue
+    val t=step.toDouble()/steps
+    val point=Point.fromLngLat(a.longitude()+(b.longitude()-a.longitude())*t,a.latitude()+(b.latitude()-a.latitude())*t)
+    if(distanceToRouteMeters(point,primary)>=50.0){if(current.isEmpty()||current.last()!=point)current.add(point)}else flush()
    }
   }
-  if(current.size>=2&&polylineLengthMeters(current)>=35.0)fragments.add(current)
+  flush()
   return FeatureCollection.fromFeatures(fragments.map{Feature.fromGeometry(LineString.fromLngLats(it))})
  }
  private fun distanceToRouteMeters(point:Point,route:List<Point>):Double{
