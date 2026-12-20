@@ -122,7 +122,10 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    if(len<0.001)continue
    val t=(-(ax*dx+ay*dy)/len).coerceIn(0.0,1.0)
    val px=ax+t*dx;val py=ay+t*dy;val d=px*px+py*py
-   if(d<best){best=d;val bearing=(Math.toDegrees(kotlin.math.atan2(dx,dy))+360.0)%360.0;result=RouteMatch(LatLng(position.latitude+py/latScale,position.longitude+px/lonScale),bearing)}
+   val bearing=(Math.toDegrees(kotlin.math.atan2(dy,dx))+360.0)%360.0
+    val headingPenalty=travelBearing?.let{angularDifference(it,bearing)*0.45}?:0.0
+    val score=d+headingPenalty*headingPenalty
+    if(score<best){best=score;result=RouteMatch(LatLng(position.latitude+py/latScale,position.longitude+px/lonScale),bearing)}
   }
   return if(best<=80.0*80.0)result else null
  }
@@ -170,14 +173,14 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   withContext(Dispatchers.Main){image.setImageBitmap(bitmap)}
  }catch(_:Exception){}}}
  private fun addLayers(s:Style){
-  s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#22A447")),lineWidth(12f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#1976D2")),lineWidth(12f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("gps-position-source"))
   val arrow=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
   val canvas=Canvas(arrow)
   val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.parseColor("#1769D2");style=Paint.Style.FILL}
   val outline=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.WHITE;style=Paint.Style.STROKE;strokeWidth=7f}
-  val arrowPath=Path().apply{moveTo(48f,4f);lineTo(88f,88f);lineTo(48f,68f);lineTo(8f,88f);close()}
+  val arrowPath=Path().apply{moveTo(48f,8f);lineTo(84f,80f);lineTo(48f,62f);lineTo(12f,80f);close()}
   canvas.drawPath(arrowPath,outline);canvas.drawPath(arrowPath,paint)
   s.addImage("bake-gps-direction",arrow)
   s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
