@@ -550,8 +550,11 @@ class MainActivity : AppCompatActivity() {
       val raw=LatLng(latest.latitude,latest.longitude)
       val local=if(offlineRouter.isReady())offlineRouter.snapToRoad(latest.latitude,latest.longitude,bearing=if(latest.hasBearing())latest.bearing else null,currentSpeedKmh=if(latest.hasSpeed())latest.speed*3.6f else 0f) else null
       val refreshed=if(local==null)roadSnapEngine.snapMatch(latest) else null
-      val display=local?.let{LatLng(it.latitude,it.longitude)}?:refreshed?.position?:raw
-      mapEngine.updateRealLocation(latest,display,local?.bearing?:refreshed?.bearing)
+      val refreshedRouteMatch=if(navigating&&!routeSimulation.isSimulationActive)mapEngine.snapToRouteMatch(routePoints,raw) else null
+      val display=refreshedRouteMatch?.position?:local?.let{LatLng(it.latitude,it.longitude)}?:refreshed?.position?:raw
+      val displayBearing=refreshedRouteMatch?.bearing?:local?.bearing?:refreshed?.bearing
+      mapEngine.updateRealLocation(latest,display,displayBearing,snapImmediately=navigating&&!routeSimulation.isSimulationActive)
+      if(navigating&&!routeSimulation.isSimulationActive)refreshedRouteMatch?.let{mapEngine.setRouteAhead(routePoints,it.position,it.segmentIndex)}
      }
     }
    }
