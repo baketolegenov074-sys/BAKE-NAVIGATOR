@@ -132,18 +132,31 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   for(index in 0..1){
    val points=alternativeRoutePoints.getOrNull(index)
    val sourceId=if(index==0)"route-alt-source-1" else "route-alt-source-2"
-   style.getSourceAs<GeoJsonSource>(sourceId)?.setGeoJson(
-    if(points!=null&&points.size>=2)LineString.fromLngLats(points) else FeatureCollection.fromFeatures(emptyArray())
-   )
+   val source = style.getSourceAs<GeoJsonSource>(sourceId)
+   if (points != null && points.size >= 2) {
+    source?.setGeoJson(LineString.fromLngLats(points))
+   } else {
+    source?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+   }
   }
-  style.getSourceAs<GeoJsonSource>("destination-source")?.setGeoJson(
-   destinationPosition?.let{Feature.fromGeometry(Point.fromLngLat(it.longitude,it.latitude))}?:FeatureCollection.fromFeatures(emptyArray())
-  )
+  val destinationSource = style.getSourceAs<GeoJsonSource>("destination-source")
+  if (destinationPosition != null) {
+   val destination = destinationPosition!!
+   destinationSource?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(destination.longitude, destination.latitude)))
+  } else {
+   destinationSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+  }
   val gps=displayedMarker?.let{position->Feature.fromGeometry(Point.fromLngLat(position.longitude,position.latitude)).apply{addNumberProperty("bearing",displayedBearing)}}
-  style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(gps?:FeatureCollection.fromFeatures(emptyArray()))
-  style.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(
-   simulationPosition?.let{Feature.fromGeometry(Point.fromLngLat(it.longitude,it.latitude))}?:FeatureCollection.fromFeatures(emptyArray())
-  )
+  val gpsSource = style.getSourceAs<GeoJsonSource>("gps-position-source")
+  if (gps != null) gpsSource?.setGeoJson(gps)
+  else gpsSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+  val simulationSource = style.getSourceAs<GeoJsonSource>("sim-marker-source")
+  if (simulationPosition != null) {
+   val simulation = simulationPosition!!
+   simulationSource?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(simulation.longitude, simulation.latitude)))
+  } else {
+   simulationSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+  }
  }
  fun setSimulationMarker(point:LatLng){
   simulationPosition=point
