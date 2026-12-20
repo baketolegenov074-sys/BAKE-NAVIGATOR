@@ -76,6 +76,16 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
      if(type=="symbol"&&(source.contains("transportation_name")||source.contains("housenumber")||id.contains("label"))){
       paint.put("text-color","#E2E8F0");paint.put("text-halo-color","#111827");paint.put("text-halo-width",1.5)
      }
+     val isHouseNumberLayer=type=="symbol"&&(
+      id.contains("housenumber")||id.contains("house-number")||id.contains("house_number")||
+      id.contains("building-number")||id.contains("building_number")||
+      source.contains("housenumber")||source.contains("house_number")||source.contains("building_number")
+     )
+     if(isHouseNumberLayer){
+      paint.put("text-color","#CBD5E1")
+      paint.put("text-halo-color","#1C2331")
+      paint.put("text-halo-width",1.5)
+     }
     }
     Handler(Looper.getMainLooper()).post{onReady(Style.Builder().fromJson(json.toString()))}
    }catch(_:Exception){Handler(Looper.getMainLooper()).post{onReady(Style.Builder().fromUri(DARK_STYLE_URL))}}
