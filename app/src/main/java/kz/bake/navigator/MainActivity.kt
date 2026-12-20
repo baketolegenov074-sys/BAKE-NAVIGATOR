@@ -503,6 +503,13 @@ class MainActivity : AppCompatActivity() {
    }
    debugText.text="GPS ±${loc.accuracy.toInt()} м  ·  ${if(navigating)"Ведение" else "Ожидание"}"
  }
+ private fun updateMapAttribution(night:Boolean){
+  val logo=findViewById<View>(R.id.maptoolkitLogo)
+  logo.visibility=if(night)View.GONE else View.VISIBLE
+  (logo.parent as? android.view.ViewGroup)?.getChildAt(1)?.visibility=if(night)View.GONE else View.VISIBLE
+  findViewById<TextView>(R.id.maptoolkitCredit).visibility=if(night)View.GONE else View.VISIBLE
+  findViewById<TextView>(R.id.osmCredit).text=if(night)"© OpenFreeMap · © OpenStreetMap" else "© OpenStreetMap"
+ }
  private fun updateMapActionStackPosition(){
   if(!::mapActionStack.isInitialized||!::routeCard.isInitialized)return
   mapActionStack.post{
@@ -532,6 +539,8 @@ class MainActivity : AppCompatActivity() {
    gpsReceiverRegistered=true
   }
   if(::locationManager.isInitialized&&hasLocationPermission()&&!navigating)startGps()
+  if(::mapEngine.isInitialized)mapEngine.setNightMode(MapEngineManager.isNightMode(this))
+  updateMapAttribution(MapEngineManager.isNightMode(this))
  }
  private fun hasLocationPermission():Boolean {
   return ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED

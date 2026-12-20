@@ -186,8 +186,8 @@
 
             <Button
                 android:id="@+id/btnZoomIn"
-                android:layout_width="46dp"
-                android:layout_height="46dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@android:color/transparent"
                 android:backgroundTint="@null"
                 android:minWidth="0dp"
@@ -205,8 +205,8 @@
 
             <Button
                 android:id="@+id/btnZoomOut"
-                android:layout_width="46dp"
-                android:layout_height="46dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@android:color/transparent"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
@@ -218,8 +218,8 @@
 
         <Button
             android:id="@+id/btnMyLocation"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_round_map_button"
             android:backgroundTint="@null"
@@ -232,7 +232,7 @@
 
         <Button
             android:id="@+id/btnVoiceLanguage"
-            android:layout_width="52dp"
+            android:layout_width="48dp"
             android:layout_height="48dp"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_round_map_button"

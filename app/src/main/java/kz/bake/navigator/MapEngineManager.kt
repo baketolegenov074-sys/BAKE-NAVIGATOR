@@ -35,6 +35,16 @@ import java.util.concurrent.TimeUnit
 class MapEngineManager(private val context: Context, private val scope: LifecycleCoroutineScope) {
  companion object {
   const val STYLE_URL="https://styles.maptoolkit.org/street.json"
+  const val DARK_STYLE_URL="https://tiles.openfreemap.org/styles/dark"
+  fun isNightMode(context:Context):Boolean{
+   val mode=context.getSharedPreferences("bake_navigator_display",Context.MODE_PRIVATE).getString("mode","auto")?:"auto"
+   return when(mode){
+    "night"->true
+    "day"->false
+    else->(context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES
+   }
+  }
+  fun styleUrlFor(context:Context)=if(isNightMode(context))DARK_STYLE_URL else STYLE_URL
   fun initializeSdk(context:Context){MapLibre.getInstance(context)}
  }
  var map:MapLibreMap?=null;private set
@@ -50,6 +60,10 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var lastPoiLoad=0L
  private var alternativeRouteIndices:List<Int> = emptyList()
  private var alternativeRoutePoints:List<List<Point>> = emptyList()
+ private var routeGeometry:List<Point> = emptyList()
+ private var destinationPosition:LatLng? = null
+ private var simulationPosition:LatLng? = null
+ private var activeStyleUrl:String = STYLE_URL
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onAlternativeRouteTap:(Int)->Unit,onReady:()->Unit){
   view.getMapAsync{m->
    map=m;m.cameraPosition=CameraPosition.Builder().target(LatLng(42.3417,69.5901)).zoom(14.5).build()
@@ -57,7 +71,8 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    m.addOnMapLongClickListener{p->onLongPress(p);true}
    m.addOnMapClickListener{p->val index=alternativeRouteAt(p);if(index!=null){onAlternativeRouteTap(index);true}else false}
    m.addOnCameraIdleListener{loadOsmFeaturesIfNeeded()}
-   m.setStyle(Style.Builder().fromUri(STYLE_URL)){s->addLayers(s);onReady()}
+   activeStyleUrl=styleUrlFor(context)
+   m.setStyle(Style.Builder().fromUri(activeStyleUrl)){s->addLayers(s);onReady()}
   }
  }
  fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null,displayBearing:Double?=null){
@@ -99,13 +114,47 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   feature.addNumberProperty("bearing",bearing)
   map?.getStyle{style->style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(feature)}
  }
+ fun setNightMode(night:Boolean){
+  val target=if(night)DARK_STYLE_URL else STYLE_URL
+  if(target==activeStyleUrl)return
+  activeStyleUrl=target
+  map?.setStyle(Style.Builder().fromUri(target)){style->
+   addLayers(style)
+   restoreOverlaySources(style)
+   lastPoiLoad=0L
+   loadOsmFeaturesIfNeeded()
+  }
+ }
+ private fun restoreOverlaySources(style:Style){
+  val route=style.getSourceAs<GeoJsonSource>("route-source")
+  if(routeGeometry.size>=2)route?.setGeoJson(LineString.fromLngLats(routeGeometry))
+  else route?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+  for(index in 0..1){
+   val points=alternativeRoutePoints.getOrNull(index)
+   val sourceId=if(index==0)"route-alt-source-1" else "route-alt-source-2"
+   style.getSourceAs<GeoJsonSource>(sourceId)?.setGeoJson(
+    if(points!=null&&points.size>=2)LineString.fromLngLats(points) else FeatureCollection.fromFeatures(emptyArray())
+   )
+  }
+  style.getSourceAs<GeoJsonSource>("destination-source")?.setGeoJson(
+   destinationPosition?.let{Feature.fromGeometry(Point.fromLngLat(it.longitude,it.latitude))}?:FeatureCollection.fromFeatures(emptyArray())
+  )
+  val gps=displayedMarker?.let{position->Feature.fromGeometry(Point.fromLngLat(position.longitude,position.latitude)).apply{addNumberProperty("bearing",displayedBearing)}}
+  style.getSourceAs<GeoJsonSource>("gps-position-source")?.setGeoJson(gps?:FeatureCollection.fromFeatures(emptyArray()))
+  style.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(
+   simulationPosition?.let{Feature.fromGeometry(Point.fromLngLat(it.longitude,it.latitude))}?:FeatureCollection.fromFeatures(emptyArray())
+  )
+ }
  fun setSimulationMarker(point:LatLng){
+  simulationPosition=point
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(point.longitude,point.latitude)))}
  }
  fun clearSimulationMarker(){
+  simulationPosition=null
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))}
  }
  fun setRoute(points:List<Point>){
+  routeGeometry=points.toList()
   routeAheadSegment=0;lastRouteAheadAt=0L;lastRouteAheadPosition=null
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
  }
@@ -213,8 +262,14 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   for(i in (bestIndex+1)..points.lastIndex)remaining.add(points[i])
   if(remaining.size>=2)setRouteWithoutReset(remaining)
  }
- private fun setRouteWithoutReset(points:List<Point>){map?.getStyle{s->s.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(LineString.fromLngLats(points))}}
- fun setDestination(p:LatLng?){map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("destination-source");if(p==null)src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(p.longitude,p.latitude)))}}
+ private fun setRouteWithoutReset(points:List<Point>){
+  routeGeometry=points.toList()
+  map?.getStyle{s->s.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(LineString.fromLngLats(points))}
+ }
+ fun setDestination(p:LatLng?){
+  destinationPosition=p
+  map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("destination-source");if(p==null)src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(p.longitude,p.latitude)))}
+ }
  fun cameraTo(p:LatLng,zoom:Double=14.5){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(0.0).build()),500)}
  fun follow(p:LatLng,bearing:Double){
   val now=android.os.SystemClock.elapsedRealtime();val previous=lastFollowPosition

@@ -3,6 +3,7 @@ package kz.bake.navigator
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -21,6 +22,10 @@ class AdminActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var saveButton: Button
     private lateinit var listButton: Button
+    private lateinit var adminTop: LinearLayout
+    private lateinit var adminBottom: LinearLayout
+    private lateinit var themeGroup: RadioGroup
+    private var currentStyleUrl: String? = null
     private val categories = arrayOf(
         "Камера", "Знак ограничения скорости", "Другой дорожный знак",
         "Пешеходный переход", "Светофор", "Опасный участок",
@@ -46,17 +51,33 @@ class AdminActivity : AppCompatActivity() {
         }
         root.addView(crosshair, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
-        val top = LinearLayout(this).apply {
+        adminTop = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 12, 12, 8)
-            setBackgroundColor(Color.WHITE)
             elevation = 10f
         }
+        val top = adminTop
         val title = TextView(this).apply {
             text = "КАБИНЕТ АДМИНИСТРАТОРА"
             textSize = 17f
-            setTextColor(Color.BLACK)
             setPadding(4, 4, 4, 10)
+        }
+        val themeLabel = TextView(this).apply {
+            text = "ТЕМА КАРТЫ"
+            textSize = 12f
+            setPadding(4, 4, 4, 2)
+        }
+        themeGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            listOf("ДЕНЬ", "НОЧЬ", "АВТО").forEachIndexed { index, label ->
+                addView(RadioButton(this@AdminActivity).apply {
+                    id = 201 + index
+                    text = label
+                    textSize = 12f
+                    buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(46,125,50))
+                    setPadding(2, 0, 10, 0)
+                }, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
         }
         category = Spinner(this)
         category.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, categories)
@@ -67,16 +88,18 @@ class AdminActivity : AppCompatActivity() {
             setPadding(4, 8, 4, 4)
         }
         top.addView(title)
+        top.addView(themeLabel)
+        top.addView(themeGroup)
         top.addView(category)
         top.addView(status)
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
-        val bottom = LinearLayout(this).apply {
+        adminBottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(10, 8, 10, 10)
-            setBackgroundColor(Color.WHITE)
             elevation = 12f
         }
+        val bottom = adminBottom
         saveButton = Button(this).apply {
             text = "СОХРАНИТЬ ОБЪЕКТ В ЭТОЙ ТОЧКЕ"
             isEnabled = false
@@ -91,6 +114,15 @@ class AdminActivity : AppCompatActivity() {
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
 
+        val savedMode = getSharedPreferences("bake_navigator_display", MODE_PRIVATE)
+            .getString("mode", "auto") ?: "auto"
+        themeGroup.check(when (savedMode) { "day" -> 201; "night" -> 202; else -> 203 })
+        themeGroup.setOnCheckedChangeListener { _, checkedId ->
+            val mode = when (checkedId) { 201 -> "day"; 202 -> "night"; else -> "auto" }
+            getSharedPreferences("bake_navigator_display", MODE_PRIVATE).edit().putString("mode", mode).apply()
+            applyAdminChrome(MapEngineManager.isNightMode(this))
+            applyAdminMapStyle()
+        }
         saveButton.setOnClickListener { saveCurrentPoint() }
         listButton.setOnClickListener { showObjects() }
         backButton.setOnClickListener { finish() }
@@ -103,10 +135,9 @@ class AdminActivity : AppCompatActivity() {
                 .zoom(15.0)
                 .build()
             map.uiSettings.isLogoEnabled = false
-            map.setStyle(Style.Builder().fromUri(MapEngineManager.STYLE_URL)) {
-                saveButton.isEnabled = true
-                status.text = "Карта готова. Совместите место с прицелом."
-            }
+            applyAdminMapStyle()
+            applyAdminChrome(MapEngineManager.isNightMode(this))
+            status.text = "Карта готова. Совместите место с прицелом."
             map.addOnCameraIdleListener idleListener@{
                 val p = map.cameraPosition.target ?: return@idleListener
                 status.text = String.format(
@@ -116,6 +147,30 @@ class AdminActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    private fun applyAdminMapStyle() {
+        if (!::map.isInitialized) return
+        val url = MapEngineManager.styleUrlFor(this)
+        if (url == currentStyleUrl) return
+        currentStyleUrl = url
+        map.setStyle(Style.Builder().fromUri(url)) { saveButton.isEnabled = true }
+    }
+
+    private fun applyAdminChrome(night: Boolean) {
+        val background = if (night) Color.rgb(29, 33, 40) else Color.WHITE
+        val foreground = if (night) Color.rgb(242, 245, 249) else Color.BLACK
+        val secondary = if (night) Color.rgb(190, 198, 208) else Color.DKGRAY
+        adminTop.setBackgroundColor(background)
+        adminBottom.setBackgroundColor(background)
+        (adminTop.getChildAt(0) as? TextView)?.setTextColor(foreground)
+        (adminTop.getChildAt(1) as? TextView)?.setTextColor(foreground)
+        status.setTextColor(secondary)
+        for (index in 0 until themeGroup.childCount) {
+            (themeGroup.getChildAt(index) as? RadioButton)?.setTextColor(foreground)
+        }
+        saveButton.setTextColor(foreground)
+        listButton.setTextColor(foreground)
     }
 
     private fun loadObjects() {
@@ -160,6 +215,14 @@ class AdminActivity : AppCompatActivity() {
             .setItems(rows, null)
             .setPositiveButton("Закрыть", null)
             .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::map.isInitialized) {
+            applyAdminChrome(MapEngineManager.isNightMode(this))
+            applyAdminMapStyle()
+        }
     }
 
     override fun onStart() { super.onStart(); mapView.onStart() }
