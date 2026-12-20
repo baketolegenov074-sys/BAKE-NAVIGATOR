@@ -70,6 +70,8 @@ class MainActivity : AppCompatActivity() {
  private var roadRefreshJob:Job?=null
  private var alternatives:List<RouteAndSearchManager.RouteResult> = emptyList()
  private var activeSteps:List<RouteAndSearchManager.NavigationStep> = emptyList()
+ private var activeRouteSpeedPoints:List<Point> = emptyList()
+ private var activeRouteSegmentSpeedsKmh:List<Int> = emptyList()
  private var selectedRouteIndex=0
  private var nextStepIndex=0
  private var announcedStepIndex=-1
@@ -279,7 +281,7 @@ class MainActivity : AppCompatActivity() {
     }
    }
    steps.add(RouteAndSearchManager.NavigationStep("Вы прибыли в пункт назначения","Межелі жерге жеттіңіз",last.first,last.second,0.0,"arrive","",-1))
-   RouteAndSearchManager.RouteResult(points,local.distanceMeters.toDouble(),local.durationSeconds.toDouble(),steps)
+   RouteAndSearchManager.RouteResult(points,local.distanceMeters.toDouble(),local.durationSeconds.toDouble(),steps,local.segmentSpeedsKmh)
   }
  }
  private fun bearing(lat1:Double,lon1:Double,lat2:Double,lon2:Double):Double{
@@ -290,6 +292,8 @@ class MainActivity : AppCompatActivity() {
   val result=alternatives.getOrNull(index)?:return
   selectedRouteIndex=index
   mapEngine.setAlternativeRoutes(alternatives.map{it.points},index)
+  activeRouteSpeedPoints=result.points
+  activeRouteSegmentSpeedsKmh=result.segmentSpeedsKmh
   routePoints=if(keepNavigation)prependCurrentRoadPosition(result.points) else result.points
   activeSteps=result.steps
   nextStepIndex=if(activeSteps.firstOrNull()?.maneuverType=="depart")1 else 0
@@ -354,13 +358,59 @@ class MainActivity : AppCompatActivity() {
    finally{loadingRoute=false}
   }
  }
+ private fun routeSegmentSpeedKmh(location:Location):Int?{
+  if(activeRouteSpeedPoints.size<2||activeRouteSegmentSpeedsKmh.isEmpty())return null
+  val lat=location.latitude;val lon=location.longitude
+  val scaleY=111320.0
+  val scaleX=scaleY*kotlin.math.cos(Math.toRadians(lat))
+  val heading=if(location.hasBearing())location.bearing.toDouble() else null
+  var bestDistance=Double.MAX_VALUE
+  var bestHeadingDifference=Double.MAX_VALUE
+  var bestSpeed:Int?=null
+  for(i in 0 until minOf(activeRouteSpeedPoints.size-1,activeRouteSegmentSpeedsKmh.size)){
+   val a=activeRouteSpeedPoints[i];val b=activeRouteSpeedPoints[i+1]
+   val ax=(a.latitude()-lat)*scaleY;val ay=(a.longitude()-lon)*scaleX
+   val bx=(b.latitude()-lat)*scaleY;val by=(b.longitude()-lon)*scaleX
+   val dx=bx-ax;val dy=by-ay;val denominator=dx*dx+dy*dy
+   val t=if(denominator<=0.0001)0.0 else (-(ax*dx+ay*dy)/denominator).coerceIn(0.0,1.0)
+   val distance=kotlin.math.hypot(ax+t*dx,ay+t*dy)
+   if(distance>60.0)continue
+   val segmentBearing=(Math.toDegrees(kotlin.math.atan2(dx,dy))+360.0)%360.0
+   val diff=heading?.let{val forward=kotlin.math.abs((it-segmentBearing+540.0)%360.0-180.0);minOf(forward, kotlin.math.abs(180.0-forward))}?:0.0
+   if(distance<bestDistance-2.0||(kotlin.math.abs(distance-bestDistance)<=2.0&&diff<bestHeadingDifference)){
+    bestDistance=distance;bestHeadingDifference=diff;bestSpeed=activeRouteSegmentSpeedsKmh[i]
+   }
+  }
+  return bestSpeed?.takeIf{it>0}
+ }
+ private fun applySpeedLimit(limit:Int?,speed:Int,navigatingNow:Boolean){
+  if(limit==null||limit<=0)return
+  val changed=limit!=speedLimitKmh
+  speedLimitKmh=limit
+  speedLimitText.text=limit.toString()
+  val overspeed=speed>limit+5
+  speedText.background=android.graphics.drawable.GradientDrawable().apply{
+   shape=android.graphics.drawable.GradientDrawable.OVAL
+   setColor(if(overspeed)Color.rgb(183,28,28) else Color.rgb(23,105,210))
+   setStroke((2*resources.displayMetrics.density).toInt(),Color.WHITE)
+  }
+  if(navigatingNow&&overspeed&&(changed||System.currentTimeMillis()-lastOverspeedAnnouncementAt>30000L)){
+   lastOverspeedAnnouncementAt=System.currentTimeMillis()
+   if(voiceLanguage=="kk")voice.speakSpeedLimit(limit) else voice.speak("Внимание. Ограничение скорости $limit километров в час")
+  }else if(!overspeed){lastOverspeedAnnouncementAt=0L}
+ }
  private fun refreshSpeedLimit(location:Location){
+  if(offlineRouter.isReady())return
   val now=System.currentTimeMillis()
   if(now-lastSpeedLimitLookupAt<15000L)return
   lastSpeedLimitLookupAt=now
   lifecycleScope.launch{
    val limit=withContext(Dispatchers.IO){routes.fetchSpeedLimit(location.latitude,location.longitude,if(location.hasBearing())location.bearing else null)}
-   if(limit!=null)speedLimitKmh=limit
+   val latest=currentLocation
+   if(limit!=null&&latest!=null){
+    val speed=if(latest.hasSpeed()&&latest.speed.isFinite())(latest.speed*3.6f).toInt().coerceAtLeast(0) else locationManager.speedKmh.toInt().coerceAtLeast(0)
+    applySpeedLimit(limit,speed,navigating)
+   }
   }
  }
  private fun updateVoiceGuidance(point:LatLng){
@@ -420,7 +470,7 @@ class MainActivity : AppCompatActivity() {
   if(wasNavigating)stopService(Intent(this,GpsTrackingService::class.java))
   if(hasLocationPermission())startGps()
   routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;destination=null
-  routePoints=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0
+  routePoints=emptyList();activeRouteSpeedPoints=emptyList();activeRouteSegmentSpeedsKmh=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0
   routeCard.visibility=View.GONE
   updateMapActionStackPosition()
   searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE
@@ -491,16 +541,13 @@ class MainActivity : AppCompatActivity() {
     val b=if(loc.hasBearing())loc.bearing.toDouble()else mapEngine.map?.cameraPosition?.bearing?:0.0
     mapEngine.follow(snappedDisplayPosition, snappedBearing?:b)
    }
-   refreshSpeedLimit(loc)
    val speed=if(loc.hasSpeed()&&loc.speed.isFinite())(loc.speed*3.6f).toInt().coerceAtLeast(0) else locationManager.speedKmh.coerceAtLeast(0f).toInt()
-   val limit=speedLimitKmh
+   val routeSpeed=if(activeNavigation)routeSegmentSpeedKmh(loc) else null
+   val localSpeed=localRoadMatch?.speedKmh
+   val graphSpeed=routeSpeed?:localSpeed
+   if(graphSpeed!=null)applySpeedLimit(graphSpeed,speed,activeNavigation) else if(!offlineRouter.isReady())refreshSpeedLimit(loc)
    speedText.text=speed.toString()
-   speedLimitText.text=limit.toString()
-   speedText.background=android.graphics.drawable.GradientDrawable().apply{shape=android.graphics.drawable.GradientDrawable.OVAL;setColor(if(limit!=null&&speed>limit+5)Color.rgb(183,28,28) else Color.rgb(23,105,210));setStroke((2*resources.displayMetrics.density).toInt(),Color.WHITE)}
-   if(navigating&&limit!=null&&speed>limit+5&&System.currentTimeMillis()-lastOverspeedAnnouncementAt>30000L){
-    lastOverspeedAnnouncementAt=System.currentTimeMillis()
-    if(voiceLanguage=="kk")voice.speakSpeedLimit(limit) else voice.speak("Внимание. Ограничение скорости $limit километров в час")
-   }
+   speedLimitText.text=speedLimitKmh.toString()
    debugText.text="GPS ±${loc.accuracy.toInt()} м  ·  ${if(navigating)"Ведение" else "Ожидание"}"
  }
  private fun updateMapAttribution(night:Boolean){
