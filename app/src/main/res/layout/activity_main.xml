@@ -127,14 +127,13 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:layout_marginBottom="2dp"
+            android:layout_height="18dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
             android:background="@android:color/transparent"
             android:gravity="center"
             android:paddingStart="5dp"
             android:paddingEnd="5dp"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp"
             android:text="КМ/Ч"
             android:textColor="#222222"
             android:textSize="9sp" />
