@@ -706,7 +706,7 @@ class MainActivity : AppCompatActivity() {
      routeMagnet.seed(roadPosition,roadBearing)
      mapEngine.updateRealLocation(loc,roadPosition,roadBearing)
     }
-   if(activeNavigation)updateManeuverBanner(p) else maneuverBanner.visibility=View.GONE
+   if(navigating&&!routeSimulation.isSimulationActive)updateManeuverBanner(p) else maneuverBanner.visibility=View.GONE
    val now=System.currentTimeMillis()
    if(localRoadMatch==null&&now-lastRoadRefreshRequestedAt>=10_000L&&roadRefreshJob?.isActive!=true){
     lastRoadRefreshRequestedAt=now
