@@ -407,12 +407,13 @@ class MainActivity : AppCompatActivity() {
    return
   }
   goButton.text="ЗАВЕРШИТЬ";goButton.setBackgroundColor(Color.rgb(239,124,0))
+  applyNavigationControlLayout(true)
   mapEngine.follow(current,currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0);setStatus("Ведение маршрута включено")
  }
  private fun stopNavigation(){
   navigating=false;window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation()
   if(hasLocationPermission())startGps()
-  goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));restoreRealGpsPosition();setStatus("Ведение остановлено; маршрут сохранён")
+  goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));applyNavigationControlLayout(false);restoreRealGpsPosition();setStatus("Ведение остановлено; маршрут сохранён")
  }
  private fun resetRoute(){
   val wasNavigating=navigating
@@ -509,6 +510,34 @@ class MainActivity : AppCompatActivity() {
   (logo.parent as? android.view.ViewGroup)?.getChildAt(1)?.visibility=if(night)View.GONE else View.VISIBLE
   findViewById<TextView>(R.id.maptoolkitCredit).visibility=if(night)View.GONE else View.VISIBLE
   findViewById<TextView>(R.id.osmCredit).text=if(night)"© OpenFreeMap · © OpenStreetMap" else "© OpenStreetMap"
+ }
+ private fun applyNavigationControlLayout(active:Boolean){
+  val density=resources.displayMetrics.density
+  val indicators=findViewById<View>(R.id.speedIndicators)
+  (indicators.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let{params->
+   params.topMargin=((if(active)64 else 78)*density).toInt()
+   indicators.layoutParams=params
+  }
+  val controls=findViewById<LinearLayout>(R.id.mapControls)
+  controls.layoutParams=controls.layoutParams.apply{width=((if(active)44 else 48)*density).toInt()}
+  val inset=(if(active)2 else 3)*density.toInt()
+  controls.setPadding(inset,inset,inset,inset)
+  listOf(R.id.btnZoomIn,R.id.btnZoomOut).forEach{id->
+   findViewById<Button>(id).apply{
+    val size=((if(active)38 else 42)*density).toInt()
+    layoutParams=layoutParams.apply{width=size;height=size}
+   }
+  }
+  listOf(R.id.btnMyLocation,R.id.btnVoiceLanguage).forEach{id->
+   findViewById<Button>(id).apply{
+    val size=((if(active)44 else 48)*density).toInt()
+    layoutParams=layoutParams.apply{width=size;height=size}
+    (layoutParams as? LinearLayout.LayoutParams)?.let{params->
+     params.topMargin=(if(active)6 else 10)*density.toInt()
+     layoutParams=params
+    }
+   }
+  }
  }
  private fun updateMapActionStackPosition(){
   if(!::mapActionStack.isInitialized||!::routeCard.isInitialized)return
