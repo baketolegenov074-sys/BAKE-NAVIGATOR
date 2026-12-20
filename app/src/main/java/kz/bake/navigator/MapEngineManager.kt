@@ -108,7 +108,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  }
  data class RouteMatch(val position:LatLng,val bearing:Double)
  fun snapToRoute(points:List<Point>,position:LatLng):LatLng? = snapToRouteMatch(points,position)?.position
- fun snapToRouteMatch(points:List<Point>,position:LatLng):RouteMatch?{
+ fun snapToRouteMatch(points:List<Point>,position:LatLng,travelBearing:Double?=null):RouteMatch?{
   if(points.size<2)return null
   val latScale=111320.0
   val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
@@ -127,8 +127,29 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
     val score=d+headingPenalty*headingPenalty
     if(score<best){best=score;result=RouteMatch(LatLng(position.latitude+py/latScale,position.longitude+px/lonScale),bearing)}
   }
-  return if(best<=80.0*80.0)result else null
+  return if(result!=null&&best<=80.0*80.0&&(travelBearing==null||angularDifference(travelBearing,result.bearing)<115.0))result else null
  }
+ fun routeDirectionDifference(points:List<Point>,position:LatLng,travelBearing:Double):Double?{
+  if(points.size<2)return null
+  val latScale=111320.0;val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
+  var bestDistance=Double.MAX_VALUE;var bestDifference:Double?=null
+  for(i in 0 until points.lastIndex){
+   val a=points[i];val b=points[i+1]
+   val ax=(a.latitude()-position.latitude)*latScale;val ay=(a.longitude()-position.longitude)*lonScale
+   val bx=(b.latitude()-position.latitude)*latScale;val by=(b.longitude()-position.longitude)*lonScale
+   val dx=bx-ax;val dy=by-ay;val length=dx*dx+dy*dy
+   if(length<0.001)continue
+   val t=(-(ax*dx+ay*dy)/length).coerceIn(0.0,1.0)
+   val px=ax+t*dx;val py=ay+t*dy;val distance=px*px+py*py
+   if(distance<bestDistance){
+    bestDistance=distance
+    val segmentBearing=(Math.toDegrees(kotlin.math.atan2(dy,dx))+360.0)%360.0
+    bestDifference=angularDifference(travelBearing,segmentBearing)
+   }
+  }
+  return if(bestDistance<=45.0*45.0)bestDifference else null
+ }
+ private fun angularDifference(a:Double,b:Double):Double=kotlin.math.abs(((a-b+540.0)%360.0)-180.0)
  fun setRouteAhead(points:List<Point>,position:LatLng){
   if(points.size<2)return
   val now=android.os.SystemClock.elapsedRealtime();val previous=lastRouteAheadPosition
