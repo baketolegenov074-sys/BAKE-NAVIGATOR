@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity() {
  private var activeRouteSegmentSpeedsKmh:List<Int> = emptyList()
  private var selectedRouteIndex=0
  private var nextStepIndex=0
- private var announcedStepIndex=-1
+ private var announcedManeuverIndex=-1
  private var arrivalApproachAnnounced=false
  private var offRouteFixes=0
  private var rerouteCooldownActive=false
@@ -354,7 +354,7 @@ class MainActivity : AppCompatActivity() {
   val roadFinish=arrivalStep?.let{LatLng(it.latitude,it.longitude)}
   mapEngine.setDestinationConnector(roadFinish,destination)
   nextStepIndex=if(activeSteps.firstOrNull()?.maneuverType=="depart")1 else 0
-  announcedStepIndex=-1;arrivalApproachAnnounced=false;offRouteFixes=0
+  announcedManeuverIndex=-1;arrivalApproachAnnounced=false;offRouteFixes=0
   mapEngine.setRoute(routePoints)
   routeInfo.text=String.format(Locale.getDefault(),"%.1f км  ·  %d мин",result.distanceMeters/1000.0,(result.durationSeconds/60.0).toInt().coerceAtLeast(1))
   renderRouteOptions()
@@ -541,11 +541,11 @@ class MainActivity : AppCompatActivity() {
     }
     break
    }
-   if(distance<=300f&&announcedStepIndex!=nextStepIndex){
+   if(distance<=180f&&announcedManeuverIndex!=nextStepIndex){
     val rounded=if(distance<=35f)0 else (((distance+49f)/50f).toInt()*50)
     val instruction=if(voiceLanguage=="kk")step.instructionKazakh else step.instruction
     if(voiceLanguage=="kk")voice.speakNavigationStep(step.maneuverType,step.maneuverModifier,step.exitNumber,rounded) else voice.speak(if(rounded>0)"Через $rounded метров: $instruction" else instruction)
-    announcedStepIndex=nextStepIndex
+    announcedManeuverIndex=nextStepIndex
    }
    if(distance<=35f){nextStepIndex++;continue}
    break
