@@ -424,23 +424,27 @@ class MainActivity : AppCompatActivity() {
     hasCenteredOnGpsFix=true
     mapEngine.cameraTo(p,16.0)
    }
-   // Snap only the map marker; raw GPS remains untouched for all navigation logic.
-   val roadMatch=roadSnapEngine.snapMatch(loc)
-   val roadPosition=roadMatch?.position?:p
+   // Prefer the offline BAKE ROUTER road graph. Overpass is only a fallback when no graph is loaded.
+   val localRoadMatch=if(offlineRouter.isReady())offlineRouter.snapToRoad(loc.latitude,loc.longitude) else null
+   val roadMatch=if(localRoadMatch==null)roadSnapEngine.snapMatch(loc) else null
+   val roadPosition=localRoadMatch?.let{LatLng(it.latitude,it.longitude)}?:roadMatch?.position?:p
+   val roadBearing=localRoadMatch?.bearing?:roadMatch?.bearing
    val routeMatch=if(navigating&&!routeSimulation.isSimulationActive)mapEngine.snapToRouteMatch(routePoints,p) else null
    val snappedDisplayPosition=routeMatch?.position?:roadPosition
-   val snappedBearing=routeMatch?.bearing?:roadMatch?.bearing
+   val snappedBearing=routeMatch?.bearing?:roadBearing
    mapEngine.updateRealLocation(loc,snappedDisplayPosition,snappedBearing)
    val now=System.currentTimeMillis()
-   if(now-lastRoadRefreshRequestedAt>=10_000L&&roadRefreshJob?.isActive!=true){
+   if(localRoadMatch==null&&now-lastRoadRefreshRequestedAt>=10_000L&&roadRefreshJob?.isActive!=true){
     lastRoadRefreshRequestedAt=now
     roadRefreshJob=lifecycleScope.launch{
      withContext(Dispatchers.IO){roadSnapEngine.refreshRoads(loc)}
      val latest=currentLocation
      if(latest!=null){
       val raw=LatLng(latest.latitude,latest.longitude)
-      val refreshed=roadSnapEngine.snapMatch(latest)
-      mapEngine.updateRealLocation(latest,refreshed?.position?:raw,refreshed?.bearing)
+      val local=if(offlineRouter.isReady())offlineRouter.snapToRoad(latest.latitude,latest.longitude) else null
+      val refreshed=if(local==null)roadSnapEngine.snapMatch(latest) else null
+      val display=local?.let{LatLng(it.latitude,it.longitude)}?:refreshed?.position?:raw
+      mapEngine.updateRealLocation(latest,display,local?.bearing?:refreshed?.bearing)
      }
     }
    }
@@ -454,7 +458,7 @@ class MainActivity : AppCompatActivity() {
     maybeReroute(loc,p)
     updateVoiceGuidance(p)
     val b=if(loc.hasBearing())loc.bearing.toDouble()else mapEngine.map?.cameraPosition?.bearing?:0.0
-    mapEngine.follow(p,b)
+    mapEngine.follow(snappedDisplayPosition, snappedBearing?:b)
    }
    refreshSpeedLimit(loc)
    val speed=if(loc.hasSpeed()&&loc.speed.isFinite())(loc.speed*3.6f).toInt().coerceAtLeast(0) else locationManager.speedKmh.coerceAtLeast(0f).toInt()
