@@ -447,17 +447,20 @@ class MainActivity : AppCompatActivity() {
     }
     if(distance<=6f){
      if(voiceLanguage=="kk")voice.speakClip(49) else voice.speak("Вы прибыли в пункт назначения")
-     nextStepIndex++;arrivalApproachAnnounced=false;continue
+     nextStepIndex++;arrivalApproachAnnounced=false
+     stopNavigation()
+     setStatus("Вы прибыли в пункт назначения")
+     return
     }
     break
    }
    if(distance<=300f&&announcedStepIndex!=nextStepIndex){
-    val rounded=if(distance<=6f)0 else (((distance+49f)/50f).toInt()*50)
+    val rounded=if(distance<=35f)0 else (((distance+49f)/50f).toInt()*50)
     val instruction=if(voiceLanguage=="kk")step.instructionKazakh else step.instruction
     if(voiceLanguage=="kk")voice.speakNavigationStep(step.maneuverType,step.maneuverModifier,step.exitNumber,rounded) else voice.speak(if(rounded>0)"Через $rounded метров: $instruction" else instruction)
     announcedStepIndex=nextStepIndex
    }
-   if(distance<=6f){nextStepIndex++;continue}
+   if(distance<=35f){nextStepIndex++;continue}
    break
   }
  }
