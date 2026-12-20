@@ -356,9 +356,8 @@ class MainActivity : AppCompatActivity() {
  }
  private fun refreshSpeedLimit(location:Location){
   val now=System.currentTimeMillis()
-  if(location.accuracy>15f||now-lastSpeedLimitLookupAt<30000L)return
+  if(now-lastSpeedLimitLookupAt<15000L)return
   lastSpeedLimitLookupAt=now
-  speedLimitKmh=null
   lifecycleScope.launch{
    val limit=withContext(Dispatchers.IO){routes.fetchSpeedLimit(location.latitude,location.longitude)}
    speedLimitKmh=limit
@@ -462,8 +461,8 @@ class MainActivity : AppCompatActivity() {
    val roadBearing=localRoadMatch?.bearing?:roadMatch?.bearing
    val travelBearing=if(loc.hasSpeed()&&loc.speed>=2.5f&&loc.hasBearing())loc.bearing.toDouble() else null
     val routeMatch=if(navigating&&!routeSimulation.isSimulationActive)mapEngine.snapToRouteMatch(routePoints,p,travelBearing) else null
-   val snappedDisplayPosition=routeMatch?.position?:roadPosition
-   val snappedBearing=routeMatch?.bearing?:roadBearing
+   val snappedDisplayPosition=if(navigating&&!routeSimulation.isSimulationActive)routeMatch?.position?:mapEngine.snapToRoute(routePoints,p)?:roadPosition else roadPosition
+   val snappedBearing=if(navigating&&!routeSimulation.isSimulationActive)routeMatch?.bearing?:roadBearing else roadBearing
    mapEngine.updateRealLocation(loc,snappedDisplayPosition,snappedBearing)
    val now=System.currentTimeMillis()
    if(localRoadMatch==null&&now-lastRoadRefreshRequestedAt>=10_000L&&roadRefreshJob?.isActive!=true){
