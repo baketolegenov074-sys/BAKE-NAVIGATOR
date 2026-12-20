@@ -177,17 +177,18 @@
 
         <LinearLayout
             android:id="@+id/mapControls"
-            android:layout_width="54dp"
+            android:layout_width="48dp"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_zoom_capsule"
             android:backgroundTint="@null"
+            android:gravity="center_horizontal"
             android:orientation="vertical"
             android:padding="3dp">
 
             <Button
                 android:id="@+id/btnZoomIn"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
                 android:background="@android:color/transparent"
                 android:backgroundTint="@null"
                 android:minWidth="0dp"
@@ -205,8 +206,8 @@
 
             <Button
                 android:id="@+id/btnZoomOut"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
                 android:background="@android:color/transparent"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
