@@ -136,13 +136,13 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    themedStyleBuilder(night){builder->m.setStyle(builder){s->addLayers(s);onReady()}}
   }
  }
- fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null,displayBearing:Double?=null){
-  // Smooth only the visual marker; raw GPS remains unchanged for navigation calculations.
+ fun updateRealLocation(location:android.location.Location,displayPosition:LatLng?=null,displayBearing:Double?=null,snapImmediately:Boolean=false){
+  // During navigation the marker must stay exactly on the route projection.
   val target=displayPosition?:LatLng(location.latitude,location.longitude)
   val targetBearing=displayBearing?:if(location.hasBearing())location.bearing.toDouble() else displayedBearing
   val from=displayedMarker
   markerAnimator?.cancel()
-  if(from==null){
+  if(from==null||snapImmediately){
    displayedMarker=target
    displayedBearing=targetBearing
    renderGpsMarker(target,targetBearing)
@@ -277,13 +277,14 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   }
   return if(bestDistance<=30.0)bestIndex else null
  }
- data class RouteMatch(val position:LatLng,val bearing:Double)
+ data class RouteMatch(val position:LatLng,val bearing:Double,val segmentIndex:Int,val distanceMeters:Double)
  fun snapToRoute(points:List<Point>,position:LatLng):LatLng? = snapToRouteMatch(points,position)?.position
  fun snapToRouteMatch(points:List<Point>,position:LatLng,travelBearing:Double?=null):RouteMatch?{
   if(points.size<2)return null
   val latScale=111320.0
   val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
-  var best=Double.MAX_VALUE
+  var bestDistanceSquared=Double.MAX_VALUE
+  var bestHeadingDifference=Double.MAX_VALUE
   var result:RouteMatch?=null
   for(i in 0 until points.lastIndex){
    val a=points[i];val b=points[i+1]
@@ -293,12 +294,14 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    if(len<0.001)continue
    val t=(-(ax*dx+ay*dy)/len).coerceIn(0.0,1.0)
    val px=ax+t*dx;val py=ay+t*dy;val d=px*px+py*py
-   val bearing=(Math.toDegrees(kotlin.math.atan2(dy,dx))+360.0)%360.0
-    val headingPenalty=travelBearing?.let{angularDifference(it,bearing)*0.45}?:0.0
-    val score=d+headingPenalty*headingPenalty
-    if(score<best){best=score;result=RouteMatch(LatLng(position.latitude+py/latScale,position.longitude+px/lonScale),bearing)}
+   val segmentBearing=(Math.toDegrees(kotlin.math.atan2(dy,dx))+360.0)%360.0
+   val headingDifference=travelBearing?.let{angularDifference(it,segmentBearing)}?:0.0
+   if(d<bestDistanceSquared-4.0||(kotlin.math.abs(d-bestDistanceSquared)<=4.0&&headingDifference<bestHeadingDifference)){
+    bestDistanceSquared=d;bestHeadingDifference=headingDifference
+    result=RouteMatch(LatLng(position.latitude+py/latScale,position.longitude+px/lonScale),segmentBearing,i,kotlin.math.sqrt(d))
+   }
   }
-  return if(result!=null&&best<=120.0*120.0&&(travelBearing==null||angularDifference(travelBearing,result.bearing)<150.0))result else null
+  return result?.takeIf{it.distanceMeters<=30.0}
  }
  fun routeDirectionDifference(points:List<Point>,position:LatLng,travelBearing:Double):Double?{
   if(points.size<2)return null
@@ -321,17 +324,16 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   return if(bestDistance<=45.0*45.0)bestDifference else null
  }
  private fun angularDifference(a:Double,b:Double):Double=kotlin.math.abs(((a-b+540.0)%360.0)-180.0)
- fun setRouteAhead(points:List<Point>,position:LatLng){
+ fun setRouteAhead(points:List<Point>,position:LatLng,matchedSegmentIndex:Int?=null){
   if(points.size<2)return
-  val now=android.os.SystemClock.elapsedRealtime();val previous=lastRouteAheadPosition
-  if(previous!=null){
-   val moved=FloatArray(1);android.location.Location.distanceBetween(previous.latitude,previous.longitude,position.latitude,position.longitude,moved)
-   if(now-lastRouteAheadAt<1200L&&moved[0]<5f)return
-  }
+  val now=android.os.SystemClock.elapsedRealtime()
   val latScale=111320.0;val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
   val fromIndex=(routeAheadSegment-12).coerceAtLeast(0);val toIndex=(routeAheadSegment+240).coerceAtMost(points.lastIndex-1)
   var bestDistance=Double.MAX_VALUE;var bestIndex=fromIndex;var bestPoint:Point?=null
-  for(i in fromIndex..toIndex){
+  if(matchedSegmentIndex!=null&&matchedSegmentIndex in points.indices&&matchedSegmentIndex<points.lastIndex){
+   bestIndex=matchedSegmentIndex;bestPoint=Point.fromLngLat(position.longitude,position.latitude)
+  }
+  for(i in if(bestPoint!=null) 1..0 else fromIndex..toIndex){
    val a=points[i];val b=points[i+1]
    val ax=(a.latitude()-position.latitude)*latScale;val ay=(a.longitude()-position.longitude)*lonScale
    val bx=(b.latitude()-position.latitude)*latScale;val by=(b.longitude()-position.longitude)*lonScale
