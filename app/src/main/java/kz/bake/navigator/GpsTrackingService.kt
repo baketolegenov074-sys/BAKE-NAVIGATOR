@@ -36,6 +36,7 @@ class GpsTrackingService : Service() {
             sendBroadcast(update)
         }, { message ->
             sendBroadcast(Intent(ACTION_ERROR).setPackage(packageName).putExtra(EXTRA_MESSAGE, message))
+            stopSelf()
         })
     }
 
