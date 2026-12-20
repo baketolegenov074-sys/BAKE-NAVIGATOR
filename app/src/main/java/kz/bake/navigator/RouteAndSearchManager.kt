@@ -20,7 +20,8 @@ class RouteAndSearchManager {
         val distanceMeters: Double,
         val maneuverType: String,
         val maneuverModifier: String,
-        val exitNumber: Int
+        val exitNumber: Int,
+        val roadName: String = ""
     )
 
     data class RouteResult(
@@ -95,7 +96,8 @@ class RouteAndSearchManager {
                                     distanceMeters = step.optDouble("distance", 0.0),
                                     maneuverType = type,
                                     maneuverModifier = modifier,
-                                    exitNumber = maneuver.optInt("exit", -1)
+                                    exitNumber = maneuver.optInt("exit", -1),
+                                    roadName = name
                                 )
                             )
                         }
