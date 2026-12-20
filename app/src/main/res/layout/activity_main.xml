@@ -18,17 +18,17 @@
         android:layout_marginStart="12dp"
         android:layout_marginTop="10dp"
         android:layout_marginEnd="12dp"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:elevation="18dp">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="54dp"
-            android:background="#FFFFFF"
-            android:elevation="8dp"
+            android:layout_height="56dp"
+            android:background="@drawable/bg_search_bar"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingEnd="6dp">
+            android:paddingStart="16dp"
+            android:paddingEnd="8dp">
 
             <EditText
                 android:id="@+id/searchInput"
@@ -42,12 +42,13 @@
                 android:singleLine="true"
                 android:textColor="#171717"
                 android:textColorHint="#777777"
-                android:textSize="16sp" />
+                android:textSize="17sp" />
 
             <Button
                 android:id="@+id/btnSearchClear"
-                android:layout_width="46dp"
-                android:layout_height="46dp"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:background="@drawable/bg_round_map_button"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:padding="0dp"
@@ -60,118 +61,150 @@
             android:id="@+id/suggestions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#FFFFFF"
-            android:divider="#DDDDDD"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_search_bar"
+            android:divider="#E8E8E8"
             android:dividerHeight="1dp"
-            android:elevation="12dp"
-            android:maxHeight="300dp"
+            android:elevation="20dp"
+            android:maxHeight="280dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
             android:visibility="gone" />
     </LinearLayout>
 
     <Button
         android:id="@+id/btnShowSearch"
         android:layout_width="wrap_content"
-        android:layout_height="42dp"
+        android:layout_height="46dp"
         android:layout_gravity="top|start"
         android:layout_marginStart="12dp"
         android:layout_marginTop="10dp"
+        android:background="@drawable/bg_search_bar"
         android:minWidth="0dp"
         android:text="ПОИСК"
-        android:textSize="12sp"
+        android:textColor="#242424"
+        android:textSize="13sp"
         android:visibility="gone" />
 
     <Button
-        android:id="@+id/btnAdmin"
-        android:layout_width="wrap_content"
-        android:layout_height="42dp"
+        android:id="@+id/btnMenu"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="top|start"
         android:layout_marginStart="12dp"
-        android:layout_marginTop="72dp"
+        android:layout_marginTop="78dp"
+        android:background="@drawable/bg_round_map_button"
+        android:elevation="10dp"
         android:minWidth="0dp"
-        android:text="АДМИН"
-        android:textSize="12sp" />
-
-    <Button
-        android:id="@+id/btnLoadOfflineGraph"
-        android:layout_width="wrap_content"
-        android:layout_height="42dp"
-        android:layout_gravity="top|start"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="122dp"
-        android:minWidth="0dp"
-        android:text="ГРАФ"
-        android:textSize="12sp" />
+        android:minHeight="0dp"
+        android:text="☰"
+        android:textColor="#242424"
+        android:textSize="22sp" />
 
     <TextView
         android:id="@+id/tvSpeed"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="104dp"
+        android:layout_marginTop="78dp"
         android:layout_marginEnd="12dp"
-        android:background="#EFFFFFFF"
-        android:elevation="8dp"
-        android:padding="8dp"
-        android:text="0 км/ч"
+        android:background="@drawable/bg_info_card"
+        android:elevation="10dp"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp"
+        android:text="0 км/ч\nЛимит —"
         android:textColor="#111111"
-        android:textSize="20sp"
+        android:textSize="17sp"
         android:textStyle="bold" />
-
-    <Button
-        android:id="@+id/btnVoiceLanguage"
-        android:layout_width="48dp"
-        android:layout_height="40dp"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="158dp"
-        android:layout_marginEnd="12dp"
-        android:minWidth="0dp"
-        android:text="RU"
-        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/tvDebug"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="72dp"
+        android:layout_marginTop="137dp"
         android:layout_marginEnd="12dp"
-        android:background="#CC202020"
-        android:padding="6dp"
-        android:text="Загрузка…"
+        android:background="@drawable/bg_status_pill"
+        android:elevation="9dp"
+        android:paddingStart="10dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="6dp"
+        android:text="GPS · ожидание"
         android:textColor="#FFFFFF"
-        android:textSize="10sp" />
+        android:textSize="11sp" />
 
     <LinearLayout
-        android:layout_width="wrap_content"
+        android:id="@+id/mapControls"
+        android:layout_width="48dp"
         android:layout_height="wrap_content"
         android:layout_gravity="end|center_vertical"
-        android:layout_marginEnd="8dp"
-        android:orientation="vertical">
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/bg_zoom_capsule"
+        android:elevation="12dp"
+        android:orientation="vertical"
+        android:padding="3dp">
 
         <Button
             android:id="@+id/btnZoomIn"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="42dp"
+            android:layout_height="44dp"
+            android:background="@android:color/transparent"
             android:minWidth="0dp"
+            android:minHeight="0dp"
             android:text="+"
-            android:textSize="20sp" />
+            android:textColor="#222222"
+            android:textSize="25sp" />
+
+        <View
+            android:layout_width="26dp"
+            android:layout_height="1dp"
+            android:layout_gravity="center_horizontal"
+            android:background="#E4E4E4" />
+
         <Button
             android:id="@+id/btnZoomOut"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="42dp"
+            android:layout_height="44dp"
+            android:background="@android:color/transparent"
             android:minWidth="0dp"
-            android:layout_marginTop="4dp"
+            android:minHeight="0dp"
             android:text="−"
-            android:textSize="20sp" />
-        <Button
-            android:id="@+id/btnMyLocation"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:minWidth="0dp"
-            android:layout_marginTop="4dp"
-            android:text="GPS"
-            android:textSize="10sp" />
+            android:textColor="#222222"
+            android:textSize="25sp" />
     </LinearLayout>
+
+    <Button
+        android:id="@+id/btnMyLocation"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="end|center_vertical"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="116dp"
+        android:background="@drawable/bg_round_map_button"
+        android:elevation="12dp"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:text="⌖"
+        android:textColor="#1769D2"
+        android:textSize="28sp" />
+
+    <Button
+        android:id="@+id/btnVoiceLanguage"
+        android:layout_width="48dp"
+        android:layout_height="42dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="54dp"
+        android:background="@drawable/bg_round_map_button"
+        android:elevation="10dp"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:text="ҚАЗ"
+        android:textColor="#222222"
+        android:textSize="11sp" />
 
     <LinearLayout
         android:layout_width="wrap_content"
@@ -185,8 +218,8 @@
 
         <ImageView
             android:id="@+id/maptoolkitLogo"
-            android:layout_width="96dp"
-            android:layout_height="24dp"
+            android:layout_width="78dp"
+            android:layout_height="22dp"
             android:contentDescription="Maptoolkit"
             android:scaleType="fitCenter"
             android:src="@android:drawable/ic_menu_mapmode" />
@@ -197,7 +230,7 @@
             android:gravity="center_vertical"
             android:text="Maptoolkit"
             android:textColor="#202020"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -207,7 +240,7 @@
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="6dp"
         android:layout_marginBottom="5dp"
-        android:background="#EFFFFFFF"
+        android:background="@drawable/bg_info_card"
         android:elevation="16dp"
         android:orientation="horizontal"
         android:paddingStart="5dp"
@@ -241,8 +274,8 @@
         android:layout_marginStart="10dp"
         android:layout_marginEnd="10dp"
         android:layout_marginBottom="24dp"
-        android:background="#FFFFFF"
-        android:elevation="12dp"
+        android:background="@drawable/bg_search_bar"
+        android:elevation="22dp"
         android:orientation="vertical"
         android:padding="12dp"
         android:visibility="gone">
@@ -285,6 +318,7 @@
                 android:text="ПОЕХАЛИ"
                 android:textColor="#FFFFFF"
                 android:textStyle="bold" />
+
             <Button
                 android:id="@+id/btnReset"
                 android:layout_width="wrap_content"
