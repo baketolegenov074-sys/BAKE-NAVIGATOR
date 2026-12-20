@@ -9,7 +9,9 @@
 
     <application
         android:allowBackup="true"
-        android:label="BAKE Navigator Test"
+        android:label="BAKE ROUTER"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.MaterialComponents.DayNight.NoActionBar">
         <service

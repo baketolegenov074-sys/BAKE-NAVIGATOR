@@ -145,6 +145,7 @@
             android:text="КМ/Ч"
             android:textColor="#222222"
             android:textSize="9sp" />
+
     </LinearLayout>
 
     <TextView
