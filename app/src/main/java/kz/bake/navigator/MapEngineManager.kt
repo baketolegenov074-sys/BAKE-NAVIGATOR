@@ -106,6 +106,24 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   routeAheadSegment=0;lastRouteAheadAt=0L;lastRouteAheadPosition=null
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("route-source");if(points.isEmpty())src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(LineString.fromLngLats(points))}
  }
+ fun snapToRoute(points:List<Point>,position:LatLng):LatLng?{
+  if(points.size<2)return null
+  val latScale=111320.0
+  val lonScale=latScale*kotlin.math.cos(Math.toRadians(position.latitude))
+  var best=Double.MAX_VALUE
+  var result:LatLng?=null
+  for(i in 0 until points.lastIndex){
+   val a=points[i];val b=points[i+1]
+   val ax=(a.latitude()-position.latitude)*latScale;val ay=(a.longitude()-position.longitude)*lonScale
+   val bx=(b.latitude()-position.latitude)*latScale;val by=(b.longitude()-position.longitude)*lonScale
+   val dx=bx-ax;val dy=by-ay;val len=dx*dx+dy*dy
+   if(len<0.001)continue
+   val t=(-(ax*dx+ay*dy)/len).coerceIn(0.0,1.0)
+   val px=ax+t*dx;val py=ay+t*dy;val d=px*px+py*py
+   if(d<best){best=d;result=LatLng(position.latitude+py/latScale,position.longitude+px/lonScale)}
+  }
+  return if(best<=45.0*45.0)result else null
+ }
  fun setRouteAhead(points:List<Point>,position:LatLng){
   if(points.size<2)return
   val now=android.os.SystemClock.elapsedRealtime();val previous=lastRouteAheadPosition
@@ -161,7 +179,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   canvas.drawPath(arrowPath,outline);canvas.drawPath(arrowPath,paint)
   s.addImage("bake-gps-direction",arrow)
   s.addLayer(SymbolLayer("gps-position-layer","gps-position-source").withProperties(
-   iconImage("bake-gps-direction"),iconSize(1.08f),iconRotate(Expression.get("bearing")),
+   iconImage("bake-gps-direction"),iconSize(1.28f),iconRotate(Expression.get("bearing")),
    iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),iconAllowOverlap(true),iconIgnorePlacement(true)
   ))
   s.addSource(GeoJsonSource("sim-marker-source"));s.addLayer(CircleLayer("sim-marker-layer","sim-marker-source").withProperties(circleColor(Color.parseColor("#FF9800")),circleRadius(8f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
