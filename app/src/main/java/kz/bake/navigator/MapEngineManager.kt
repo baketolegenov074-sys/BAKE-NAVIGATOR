@@ -423,7 +423,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#2EAD55")),lineWidth(16f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-connector-source"))
   s.addLayer(LineLayer("destination-connector-layer","destination-connector-source").withProperties(
-   lineColor(Color.parseColor("#CBD5E1")),lineWidth(2.5f),lineOpacity(0.95f),lineDasharray(2f,2f),lineCap(Property.LINE_CAP_ROUND)
+   lineColor(Color.parseColor("#CBD5E1")),lineWidth(2.5f),lineOpacity(0.95f),lineDasharray(arrayOf(2f,2f)),lineCap(Property.LINE_CAP_ROUND)
   ))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("gps-position-source"))
