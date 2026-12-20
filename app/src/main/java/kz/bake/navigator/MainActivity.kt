@@ -518,7 +518,12 @@ class MainActivity : AppCompatActivity() {
    params.topMargin=((if(active)64 else 78)*density).toInt()
    indicators.layoutParams=params
   }
+  // Fine vertical alignment of the three speed elements during navigation.
+  speedLimitText.translationY=if(active)(-3f*density) else 0f
+  indicators.getChildAt(1)?.translationY=if(active)(-4f*density) else 0f
+  speedText.translationY=if(active)(-6f*density) else 0f
   val controls=findViewById<LinearLayout>(R.id.mapControls)
+  controls.translationY=if(active)(2f*density) else 0f
   controls.layoutParams=controls.layoutParams.apply{width=((if(active)44 else 48)*density).toInt()}
   val inset=(if(active)2 else 3)*density.toInt()
   controls.setPadding(inset,inset,inset,inset)
