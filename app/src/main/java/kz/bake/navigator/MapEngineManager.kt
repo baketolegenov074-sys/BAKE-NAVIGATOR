@@ -111,6 +111,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var alternativeRouteSegments:MutableList<Int> = mutableListOf()
  private var routeGeometry:List<Point> = emptyList()
  private var destinationPosition:LatLng? = null
+ private var destinationRoadPosition:LatLng? = null
  private var simulationPosition:LatLng? = null
  private var activeStyleUrl:String = STYLE_URL
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onAlternativeRouteTap:(Int)->Unit,onReady:()->Unit){
@@ -207,6 +208,15 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   } else {
    destinationSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
   }
+  val connectorSource=style.getSourceAs<GeoJsonSource>("destination-connector-source")
+  val roadEnd=destinationRoadPosition
+  val destinationEnd=destinationPosition
+  if(roadEnd!=null&&destinationEnd!=null){
+   connectorSource?.setGeoJson(LineString.fromLngLats(listOf(
+    Point.fromLngLat(roadEnd.longitude,roadEnd.latitude),
+    Point.fromLngLat(destinationEnd.longitude,destinationEnd.latitude)
+   )))
+  }else connectorSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
   val gps=displayedMarker?.let{position->Feature.fromGeometry(Point.fromLngLat(position.longitude,position.latitude)).apply{addNumberProperty("bearing",displayedBearing)}}
   val gpsSource = style.getSourceAs<GeoJsonSource>("gps-position-source")
   if (gps != null) gpsSource?.setGeoJson(gps)
@@ -378,6 +388,17 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   destinationPosition=p
   map?.getStyle{s->val src=s.getSourceAs<GeoJsonSource>("destination-source");if(p==null)src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))else src?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(p.longitude,p.latitude)))}
  }
+ fun setDestinationConnector(roadPoint:LatLng?,destination:LatLng?){
+  destinationRoadPosition=roadPoint
+  destinationPosition=destination
+  map?.getStyle{s->
+   val src=s.getSourceAs<GeoJsonSource>("destination-connector-source")
+   if(roadPoint!=null&&destination!=null)src?.setGeoJson(LineString.fromLngLats(listOf(
+    Point.fromLngLat(roadPoint.longitude,roadPoint.latitude),
+    Point.fromLngLat(destination.longitude,destination.latitude)
+   ))) else src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+  }
+ }
  fun cameraTo(p:LatLng,zoom:Double=14.5){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(0.0).build()),500)}
  fun follow(p:LatLng,bearing:Double){
   val now=android.os.SystemClock.elapsedRealtime()
@@ -400,6 +421,10 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#8E44AD")),lineWidth(8f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addLayer(LineLayer("route-alt-layer-2","route-alt-source-2").withProperties(lineColor(Color.parseColor("#64B5F6")),lineWidth(8f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#2EAD55")),lineWidth(16f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addSource(GeoJsonSource("destination-connector-source"))
+  s.addLayer(LineLayer("destination-connector-layer","destination-connector-source").withProperties(
+   lineColor(Color.parseColor("#CBD5E1")),lineWidth(2.5f),lineOpacity(0.95f),lineDasharray(2f,2f),lineCap(Property.LINE_CAP_ROUND)
+  ))
   s.addSource(GeoJsonSource("destination-source"));s.addLayer(CircleLayer("destination-layer","destination-source").withProperties(circleColor(Color.parseColor("#E53935")),circleRadius(9f),circleStrokeColor(Color.WHITE),circleStrokeWidth(2.5f)))
   s.addSource(GeoJsonSource("gps-position-source"))
   val arrow=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
