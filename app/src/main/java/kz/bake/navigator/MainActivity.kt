@@ -523,21 +523,21 @@ class MainActivity : AppCompatActivity() {
   speedText.translationY=0f
   val controls=findViewById<LinearLayout>(R.id.mapControls)
   controls.translationY=0f
-  controls.layoutParams=controls.layoutParams.apply{width=((if(active)44 else 48)*density).toInt()}
-  val inset=(if(active)2 else 3)*density.toInt()
+  controls.layoutParams=controls.layoutParams.apply{width=((if(active)40 else 48)*density).toInt()}
+  val inset=(if(active)1 else 3)*density.toInt()
   controls.setPadding(inset,inset,inset,inset)
   listOf(R.id.btnZoomIn,R.id.btnZoomOut).forEach{id->
    findViewById<Button>(id).apply{
-    val size=((if(active)38 else 42)*density).toInt()
+    val size=((if(active)34 else 42)*density).toInt()
     layoutParams=layoutParams.apply{width=size;height=size}
    }
   }
   listOf(R.id.btnMyLocation,R.id.btnVoiceLanguage).forEach{id->
    findViewById<Button>(id).apply{
-    val size=((if(active)44 else 48)*density).toInt()
+    val size=((if(active)38 else 48)*density).toInt()
     layoutParams=layoutParams.apply{width=size;height=size}
     (layoutParams as? LinearLayout.LayoutParams)?.let{params->
-     params.topMargin=(if(active)6 else 10)*density.toInt()
+     params.topMargin=(if(active)1 else 10)*density.toInt()
      layoutParams=params
     }
    }
@@ -552,8 +552,8 @@ class MainActivity : AppCompatActivity() {
    if(navigating||routeCard.visibility==View.VISIBLE){
     val indicators=findViewById<View>(R.id.speedIndicators)
     params.gravity=android.view.Gravity.TOP or android.view.Gravity.END
-    // Keep 14dp of clear space below the blue speed circle before zoom controls.
-    params.topMargin=indicators.top+indicators.height+(14*density).toInt()
+    // Keep the right-side controls in one compact vertical column below the speed indicators.
+    params.topMargin=indicators.top+indicators.height+(1*density).toInt()
     params.bottomMargin=0
    }else{
     params.gravity=android.view.Gravity.BOTTOM or android.view.Gravity.END
