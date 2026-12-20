@@ -56,6 +56,8 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var routeAheadSegment=0
  private var lastFollowAt=0L
  private var lastFollowPosition:LatLng?=null
+ private var mapTouchActive=false
+ private var manualCameraHoldUntil=0L
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
  private var alternativeRouteIndices:List<Int> = emptyList()
@@ -65,6 +67,16 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var simulationPosition:LatLng? = null
  private var activeStyleUrl:String = STYLE_URL
  fun initialize(view:MapView,onLongPress:(LatLng)->Unit,onAlternativeRouteTap:(Int)->Unit,onReady:()->Unit){
+  view.setOnTouchListener{_,event->
+   when(event.actionMasked){
+    android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_POINTER_DOWN->mapTouchActive=true
+    android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->{
+     mapTouchActive=false
+     manualCameraHoldUntil=android.os.SystemClock.elapsedRealtime()+4000L
+    }
+   }
+   false
+  }
   view.getMapAsync{m->
    map=m;m.cameraPosition=CameraPosition.Builder().target(LatLng(42.3417,69.5901)).zoom(14.5).build()
    m.uiSettings.isLogoEnabled=false;m.uiSettings.setAttributionMargins(0,0,12,8)
@@ -285,7 +297,9 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  }
  fun cameraTo(p:LatLng,zoom:Double=14.5){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(0.0).build()),500)}
  fun follow(p:LatLng,bearing:Double){
-  val now=android.os.SystemClock.elapsedRealtime();val previous=lastFollowPosition
+  val now=android.os.SystemClock.elapsedRealtime()
+  if(mapTouchActive||now<manualCameraHoldUntil)return
+  val previous=lastFollowPosition
   if(previous!=null&&now-lastFollowAt<900L){
    val moved=FloatArray(1);android.location.Location.distanceBetween(previous.latitude,previous.longitude,p.latitude,p.longitude,moved)
    if(moved[0]<4f)return
