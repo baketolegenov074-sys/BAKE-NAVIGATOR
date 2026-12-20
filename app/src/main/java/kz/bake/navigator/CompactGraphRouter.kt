@@ -179,6 +179,73 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         }, duration, roadNames)
     }
 
+    data class RoadSnap(val latitude: Double, val longitude: Double, val bearing: Double, val distanceMeters: Double)
+
+    /** Match a live GPS fix to the closest directed road segment in the local graph. */
+    @Synchronized
+    fun snapToRoad(latitude: Double, longitude: Double, maxDistanceMeters: Double = 60.0): RoadSnap? {
+        val data = mapped ?: return null
+        if (!latitude.isFinite() || !longitude.isFinite() || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+        val y = floor((latitude + 90.0) * 100.0).toInt().coerceIn(0, 18_000)
+        val x = floor((longitude + 180.0) * 100.0).toInt().coerceIn(0, 36_000)
+        val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
+        var best: RoadSnap? = null
+        var bestDistance = maxDistanceMeters
+        // One cell in each direction is enough: each cell is approximately 1.1 km.
+        for (dy in -1..1) for (dx in -1..1) {
+            val cy = y + dy
+            val cx = x + dx
+            if (cy !in 0..18_000 || cx !in 0..36_000) continue
+            val key = cy.toLong() * 36_001L + cx
+            var lo = 0
+            var hi = spatialCount
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (data.getLong(spatialOffset.toInt() + mid * 16) < key) lo = mid + 1 else hi = mid
+            }
+            var i = lo
+            while (i < spatialCount) {
+                val spatialBase = spatialOffset.toInt() + i * 16
+                if (data.getLong(spatialBase) != key) break
+                val node = data.getInt(spatialBase + 8)
+                val nodeBase = nodesOffset.toInt() + node * 40
+                val aLat = data.getDouble(nodeBase + 8)
+                val aLon = data.getDouble(nodeBase + 16)
+                val first = data.getLong(nodeBase + 24).toInt()
+                val count = data.getInt(nodeBase + 32)
+                for (j in 0 until count) {
+                    val edgeBase = edgesOffset.toInt() + (first + j) * 16
+                    val target = data.getInt(edgeBase)
+                    val speed = data.getShort(edgeBase + 8).toInt() and 0xffff
+                    if (speed == 0 || target !in 0 until nodeCount) continue
+                    val targetBase = nodesOffset.toInt() + target * 40
+                    val bLat = data.getDouble(targetBase + 8)
+                    val bLon = data.getDouble(targetBase + 16)
+                    val ax = Math.toRadians(aLon - longitude) * 6_371_000.0 * cosLat
+                    val ay = Math.toRadians(aLat - latitude) * 6_371_000.0
+                    val bx = Math.toRadians(bLon - longitude) * 6_371_000.0 * cosLat
+                    val by = Math.toRadians(bLat - latitude) * 6_371_000.0
+                    val vx = bx - ax
+                    val vy = by - ay
+                    val length2 = vx * vx + vy * vy
+                    val t = if (length2 <= 0.0001) 0.0 else (-(ax * vx + ay * vy) / length2).coerceIn(0.0, 1.0)
+                    val px = ax + t * vx
+                    val py = ay + t * vy
+                    val distance = hypot(px, py)
+                    if (distance < bestDistance) {
+                        val snapLat = latitude + Math.toDegrees(py / 6_371_000.0)
+                        val snapLon = longitude + Math.toDegrees(px / (6_371_000.0 * cosLat))
+                        val bearing = (Math.toDegrees(atan2(vx, vy)) + 360.0) % 360.0
+                        bestDistance = distance
+                        best = RoadSnap(snapLat, snapLon, bearing, distance)
+                    }
+                }
+                i++
+            }
+        }
+        return best
+    }
+
     private fun nearest(data: ByteBuffer, latitude: Double, longitude: Double): Candidate {
         require(latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0) { "Неверные координаты" }
         val y = floor((latitude + 90.0) * 100.0).toInt().coerceIn(0, 18_000)
