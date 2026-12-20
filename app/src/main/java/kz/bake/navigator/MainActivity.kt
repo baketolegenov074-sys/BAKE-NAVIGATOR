@@ -127,7 +127,13 @@ class MainActivity : AppCompatActivity() {
   searchPanel=findViewById(R.id.searchPanel);showSearchButton=findViewById(R.id.btnShowSearch)
   routeCard=findViewById(R.id.routeCard);routeInfo=findViewById(R.id.routeInfo);goButton=findViewById(R.id.btnGo);debugText=findViewById(R.id.tvDebug)
   speedText=findViewById(R.id.tvSpeed);routeOptionsView=findViewById(R.id.routeOptions);voiceLanguageButton=findViewById(R.id.btnVoiceLanguage)
-  mapView.onCreate(savedInstanceState)
+  listOf(R.id.btnMenu,R.id.btnSearchClear,R.id.btnMyLocation,R.id.btnVoiceLanguage).forEach{id->
+    findViewById<Button>(id).apply{backgroundTintList=null;background=ContextCompat.getDrawable(this@MainActivity,R.drawable.bg_round_map_button);setTextColor(Color.rgb(35,35,35))}
+   }
+   listOf(R.id.btnZoomIn,R.id.btnZoomOut).forEach{id->
+    findViewById<Button>(id).apply{backgroundTintList=null;background=android.graphics.drawable.ColorDrawable(Color.TRANSPARENT);setTextColor(Color.rgb(35,35,35))}
+   }
+   mapView.onCreate(savedInstanceState)
   offlineRouter=CompactGraphRouter(this)
   val savedGraph=java.io.File(filesDir,"kazakhstan.bri")
   if(savedGraph.isFile)lifecycleScope.launch{
@@ -189,8 +195,8 @@ class MainActivity : AppCompatActivity() {
    }
    menu.show()
   }
-  findViewById<Button>(R.id.btnZoomIn).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomIn())}
-  findViewById<Button>(R.id.btnZoomOut).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomOut())}
+  findViewById<Button>(R.id.btnZoomIn).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomIn(),180)}
+  findViewById<Button>(R.id.btnZoomOut).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomOut(),180)}
   findViewById<Button>(R.id.btnMyLocation).setOnClickListener{
    val position=realGpsLatLng
    if(position!=null){voice.speakEvent(47,"Показываю ваше местоположение");mapEngine.cameraTo(position,if(navigating)17.0 else 16.0)}
