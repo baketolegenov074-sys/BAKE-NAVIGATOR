@@ -367,6 +367,7 @@ class MainActivity : AppCompatActivity() {
  private fun startNavigation(){
   if(routePoints.isEmpty())return
   navigating=true
+  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
   locationManager.stopGps()
   try{
    ContextCompat.startForegroundService(this,Intent(this,GpsTrackingService::class.java))
@@ -380,7 +381,7 @@ class MainActivity : AppCompatActivity() {
   mapEngine.follow(current,currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0);setStatus("Ведение маршрута включено")
  }
  private fun stopNavigation(){
-  navigating=false;stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation()
+  navigating=false;window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation()
   if(hasLocationPermission())startGps()
   goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));restoreRealGpsPosition();setStatus("Ведение остановлено; маршрут сохранён")
  }
@@ -424,7 +425,8 @@ class MainActivity : AppCompatActivity() {
     mapEngine.cameraTo(p,16.0)
    }
    // Snap only the map marker; raw GPS remains untouched for all navigation logic.
-   val snappedDisplayPosition=roadSnapEngine.snap(loc)?:p
+   val roadPosition=roadSnapEngine.snap(loc)?:p
+   val snappedDisplayPosition=if(navigating&&!routeSimulation.isSimulationActive)mapEngine.snapToRoute(routePoints,roadPosition)?:roadPosition else roadPosition
    mapEngine.updateRealLocation(loc,snappedDisplayPosition)
    val now=System.currentTimeMillis()
    if(now-lastRoadRefreshRequestedAt>=10_000L&&roadRefreshJob?.isActive!=true){
