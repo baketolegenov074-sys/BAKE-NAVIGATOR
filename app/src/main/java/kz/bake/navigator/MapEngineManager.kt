@@ -367,7 +367,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    for(routeIndex in alternativeRoutePoints.indices){
     val points=alternativeRoutePoints[routeIndex]
     if(points.size<2)continue
-    val from=(alternativeRouteSegments.getOrNull(routeIndex)?.minus(12)?:0).coerceAtLeast(0)
+    val from=(alternativeRouteSegments.getOrNull(routeIndex)?:0).coerceAtLeast(0)
     val to=((alternativeRouteSegments.getOrNull(routeIndex)?:0)+240).coerceAtMost(points.lastIndex-1)
     var bestDistance=Double.MAX_VALUE;var bestIndex=from;var bestPoint:Point?=null
     for(i in from..to){
@@ -429,7 +429,7 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  }catch(_:Exception){}}}
  private fun addLayers(s:Style){
   s.addSource(GeoJsonSource("route-alt-source-1"));s.addSource(GeoJsonSource("route-alt-source-2"))
-  s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#8E44AD")),lineWidth(8f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+  s.addLayer(LineLayer("route-alt-layer-1","route-alt-source-1").withProperties(lineColor(Color.parseColor("#8E44AD")),lineWidth(5f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addLayer(LineLayer("route-alt-layer-2","route-alt-source-2").withProperties(lineColor(Color.parseColor("#64B5F6")),lineWidth(8f),lineOpacity(0.85f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("route-source"));s.addLayer(LineLayer("route-layer","route-source").withProperties(lineColor(Color.parseColor("#2EAD55")),lineWidth(16f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
   s.addSource(GeoJsonSource("destination-connector-source"))
