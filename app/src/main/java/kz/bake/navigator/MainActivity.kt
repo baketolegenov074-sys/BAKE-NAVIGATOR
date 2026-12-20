@@ -396,7 +396,7 @@ class MainActivity : AppCompatActivity() {
     val segment=FloatArray(1)
     Location.distanceBetween(previous.latitude,previous.longitude,point.latitude,point.longitude,segment)
     rerouteCooldownDistanceMeters+=segment[0].toDouble()
-    rerouteCooldownMovingMs+=(now-rerouteCooldownLastMovingAt).coerceIn(0L,2000L)
+    rerouteCooldownMovingMs+=(now-rerouteCooldownLastMovingAt).coerceIn(0L,8000L)
    }
    rerouteCooldownLastPoint=point
    rerouteCooldownLastMovingAt=now
@@ -422,7 +422,7 @@ class MainActivity : AppCompatActivity() {
    try{
     val found=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(point,end,destinationRoadName)}
     if(found.isEmpty())error("Новый маршрут не найден")
-    alternatives=found;applyRoute(0,true);voice.speakEvent(40,"Маршрут перестроен");setStatus("Маршрут перестроен")
+    alternatives=found;routeMagnet.reset(point,if(location.hasBearing())location.bearing.toDouble() else null);applyRoute(0,true);voice.speakEvent(40,"Маршрут перестроен");setStatus("Маршрут перестроен")
    }catch(e:Exception){setStatus("Перестроение не удалось; старый маршрут сохранён")}
    finally{loadingRoute=false}
   }
@@ -519,6 +519,7 @@ class MainActivity : AppCompatActivity() {
  }
  private fun startNavigation(){
   if(routePoints.isEmpty())return
+  rerouteCooldownActive=false;rerouteCooldownDistanceMeters=0.0;rerouteCooldownMovingMs=0L;rerouteCooldownLastMovingAt=0L;rerouteCooldownLastPoint=null
   mapEngine.setAlternativeRoutes(alternatives.map{it.points},selectedRouteIndex)
   routePoints=prependCurrentRoadPosition(routePoints)
   routeMagnet.reset(current,currentLocation?.bearing?.toDouble())
@@ -549,7 +550,7 @@ class MainActivity : AppCompatActivity() {
   if(wasNavigating)stopService(Intent(this,GpsTrackingService::class.java))
   if(hasLocationPermission())startGps()
   routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;pendingDestinationRoadName=null;destination=null;destinationRoadName=null
-  routePoints=emptyList();activeRouteSpeedPoints=emptyList();activeRouteSegmentSpeedsKmh=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0
+  routePoints=emptyList();activeRouteSpeedPoints=emptyList();activeRouteSegmentSpeedsKmh=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0;rerouteCooldownActive=false;rerouteCooldownDistanceMeters=0.0;rerouteCooldownMovingMs=0L;rerouteCooldownLastMovingAt=0L;rerouteCooldownLastPoint=null
   routeCard.visibility=View.GONE
   updateMapActionStackPosition()
   searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE
