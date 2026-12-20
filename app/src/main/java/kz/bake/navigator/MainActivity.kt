@@ -331,7 +331,9 @@ class MainActivity : AppCompatActivity() {
   if(!navigating||loadingRoute||routePoints.size<2)return
   if(location.accuracy>15f){offRouteFixes=0;return}
   val deviation=routeSimulation.distanceToRouteMeters(point,routePoints)
-  if(deviation>15.0)offRouteFixes++ else{offRouteFixes=0;return}
+  val movingAgainstRoute=location.hasSpeed()&&location.speed>=2.5f&&location.hasBearing()&&
+   (mapEngine.routeDirectionDifference(routePoints,point,location.bearing.toDouble())?:0.0)>=115.0
+  if(deviation>15.0||movingAgainstRoute)offRouteFixes++ else{offRouteFixes=0;return}
   val now=System.currentTimeMillis()
   if(offRouteFixes<2||now-lastRerouteAt<5000L)return
   offRouteFixes=0;lastRerouteAt=now;loadingRoute=true;voice.speakClips(41,39)
@@ -449,7 +451,8 @@ class MainActivity : AppCompatActivity() {
    val roadMatch=if(localRoadMatch==null)roadSnapEngine.snapMatch(loc) else null
    val roadPosition=localRoadMatch?.let{LatLng(it.latitude,it.longitude)}?:roadMatch?.position?:p
    val roadBearing=localRoadMatch?.bearing?:roadMatch?.bearing
-   val routeMatch=if(navigating&&!routeSimulation.isSimulationActive)mapEngine.snapToRouteMatch(routePoints,p) else null
+   val travelBearing=if(loc.hasSpeed()&&loc.speed>=2.5f&&loc.hasBearing())loc.bearing.toDouble() else null
+    val routeMatch=if(navigating&&!routeSimulation.isSimulationActive)mapEngine.snapToRouteMatch(routePoints,p,travelBearing) else null
    val snappedDisplayPosition=routeMatch?.position?:roadPosition
    val snappedBearing=routeMatch?.bearing?:roadBearing
    mapEngine.updateRealLocation(loc,snappedDisplayPosition,snappedBearing)
