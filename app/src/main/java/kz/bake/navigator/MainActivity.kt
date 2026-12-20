@@ -56,6 +56,10 @@ class MainActivity : AppCompatActivity() {
  private lateinit var routeOptionsView:LinearLayout
  private lateinit var voiceLanguageButton:Button
  private lateinit var mapActionStack:LinearLayout
+ private lateinit var maneuverBanner:LinearLayout
+ private lateinit var maneuverArrow:TextView
+ private lateinit var maneuverDistance:TextView
+ private lateinit var maneuverStreet:TextView
  private lateinit var mapEngine:MapEngineManager
  private lateinit var locationManager:IndependentGpsEngine
  private lateinit var routeSimulation:RouteSimulationManager
@@ -106,7 +110,7 @@ class MainActivity : AppCompatActivity() {
    if(frame!=null){
     val (position,bearing,segment)=frame
     navigationLastLocation?.let{mapEngine.updateRealLocation(it,position,bearing,snapImmediately=true)}
-    mapEngine.follow(position,bearing)
+    mapEngine.follow(position,bearing,navigationSpeedMps*3.6)
     mapEngine.setRouteAhead(routePoints,position,segment)
    }
    navigationMotionHandler.postDelayed(this,16L)
@@ -184,7 +188,7 @@ class MainActivity : AppCompatActivity() {
   mapView=findViewById(R.id.mapView);searchInput=findViewById(R.id.searchInput);suggestions=findViewById(R.id.suggestions)
   searchPanel=findViewById(R.id.searchPanel);showSearchButton=findViewById(R.id.btnShowSearch)
   routeCard=findViewById(R.id.routeCard);routeInfo=findViewById(R.id.routeInfo);goButton=findViewById(R.id.btnGo);debugText=findViewById(R.id.tvDebug)
-  speedText=findViewById(R.id.tvSpeed);speedLimitText=findViewById(R.id.tvSpeedLimit);routeOptionsView=findViewById(R.id.routeOptions);voiceLanguageButton=findViewById(R.id.btnVoiceLanguage);mapActionStack=findViewById(R.id.mapActionStack)
+  speedText=findViewById(R.id.tvSpeed);speedLimitText=findViewById(R.id.tvSpeedLimit);routeOptionsView=findViewById(R.id.routeOptions);voiceLanguageButton=findViewById(R.id.btnVoiceLanguage);mapActionStack=findViewById(R.id.mapActionStack);maneuverBanner=findViewById(R.id.maneuverBanner);maneuverArrow=findViewById(R.id.maneuverArrow);maneuverDistance=findViewById(R.id.maneuverDistance);maneuverStreet=findViewById(R.id.maneuverStreet)
   styleSpeedIndicators()
   listOf(R.id.btnMenu,R.id.btnSearchClear,R.id.btnMyLocation,R.id.btnVoiceLanguage).forEach{id->
     findViewById<Button>(id).apply{backgroundTintList=null;background=ContextCompat.getDrawable(this@MainActivity,R.drawable.bg_round_map_button);setTextColor(Color.rgb(35,35,35))}
@@ -321,7 +325,7 @@ class MainActivity : AppCompatActivity() {
    val steps=ArrayList<RouteAndSearchManager.NavigationStep>()
    val first=local.coordinates.first()
    val last=local.coordinates.last()
-   steps.add(RouteAndSearchManager.NavigationStep("Начинайте движение","Қозғалысты бастаңыз",first.first,first.second,0.0,"depart","", -1))
+   steps.add(RouteAndSearchManager.NavigationStep("Начинайте движение","Қозғалысты бастаңыз",first.first,first.second,0.0,"depart","", -1,local.roadNames.firstOrNull().orEmpty()))
    for(i in 1 until local.coordinates.size-1){
     val a=local.coordinates[i-1];val b=local.coordinates[i];val c=local.coordinates[i+1]
     val before=bearing(a.first,a.second,b.first,b.second)
@@ -331,7 +335,7 @@ class MainActivity : AppCompatActivity() {
      val modifier=if(delta>0)"right" else "left"
      val ru=if(modifier=="right")"Поверните направо" else "Поверните налево"
      val kk=if(modifier=="right")"Оңға бұрылыңыз" else "Солға бұрылыңыз"
-     steps.add(RouteAndSearchManager.NavigationStep(ru,kk,b.first,b.second,0.0,"turn",modifier,-1))
+     steps.add(RouteAndSearchManager.NavigationStep(ru,kk,b.first,b.second,0.0,"turn",modifier,-1,offlineRouter.roadNameForEdge(local.edgeIndices.getOrNull(i-1)?:-1)))
     }
    }
    steps.add(RouteAndSearchManager.NavigationStep("Вы прибыли в пункт назначения","Межелі жерге жеттіңіз",last.first,last.second,0.0,"arrive","",-1))
@@ -521,6 +525,22 @@ class MainActivity : AppCompatActivity() {
    }
   }
  }
+ private fun updateManeuverBanner(point:LatLng){
+  val step=activeSteps.getOrNull(nextStepIndex)
+  if(step==null||step.maneuverType=="arrive"){maneuverBanner.visibility=View.GONE;return}
+  val distance=FloatArray(1)
+  Location.distanceBetween(point.latitude,point.longitude,step.latitude,step.longitude,distance)
+  val modifier=step.maneuverModifier
+  maneuverArrow.text=when{
+   modifier.contains("uturn")->"↶"
+   modifier.contains("left")->"↰"
+   modifier.contains("right")->"↱"
+   else->"↑"
+  }
+  maneuverDistance.text="${distance[0].roundToInt()} м"
+  maneuverStreet.text=step.roadName.ifBlank{"Следующий поворот"}
+  maneuverBanner.visibility=View.VISIBLE
+ }
  private fun updateVoiceGuidance(point:LatLng){
   while(nextStepIndex<activeSteps.size){
    val step=activeSteps[nextStepIndex]
@@ -571,10 +591,10 @@ class MainActivity : AppCompatActivity() {
   }
   goButton.text="ЗАВЕРШИТЬ";goButton.setBackgroundColor(Color.rgb(239,124,0))
   applyNavigationControlLayout(true)
-  mapEngine.follow(current,currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0);setStatus("Ведение маршрута включено")
+  mapEngine.follow(current,currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0,currentLocation?.let{if(it.hasSpeed())it.speed*3.6 else 0.0}?:0.0);setStatus("Ведение маршрута включено")
  }
  private fun stopNavigation(){
-  navigating=false;routeMagnet.reset(realGpsLatLng?:current,currentLocation?.bearing?.toDouble());window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation()
+  navigating=false;maneuverBanner.visibility=View.GONE;routeMagnet.reset(realGpsLatLng?:current,currentLocation?.bearing?.toDouble());window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation()
   if(hasLocationPermission())startGps()
   goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));applyNavigationControlLayout(false);restoreRealGpsPosition();setStatus("Ведение остановлено; маршрут сохранён")
  }
@@ -584,6 +604,7 @@ class MainActivity : AppCompatActivity() {
   if(wasNavigating)stopService(Intent(this,GpsTrackingService::class.java))
   if(hasLocationPermission())startGps()
   routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;pendingDestinationRoadName=null;destination=null;destinationRoadName=null
+  maneuverBanner.visibility=View.GONE
   routePoints=emptyList();activeRouteSpeedPoints=emptyList();activeRouteSegmentSpeedsKmh=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0;rerouteCooldownActive=false;rerouteCooldownDistanceMeters=0.0;rerouteCooldownMovingMs=0L;rerouteCooldownLastMovingAt=0L;rerouteCooldownLastPoint=null
   routeCard.visibility=View.GONE
   updateMapActionStackPosition()
@@ -685,6 +706,7 @@ class MainActivity : AppCompatActivity() {
      routeMagnet.seed(roadPosition,roadBearing)
      mapEngine.updateRealLocation(loc,roadPosition,roadBearing)
     }
+   if(activeNavigation)updateManeuverBanner(p) else maneuverBanner.visibility=View.GONE
    val now=System.currentTimeMillis()
    if(localRoadMatch==null&&now-lastRoadRefreshRequestedAt>=10_000L&&roadRefreshJob?.isActive!=true){
     lastRoadRefreshRequestedAt=now
@@ -721,7 +743,7 @@ class MainActivity : AppCompatActivity() {
      maybeReroute(loc,p)
     }
     val b=if(loc.hasBearing())loc.bearing.toDouble()else mapEngine.map?.cameraPosition?.bearing?:0.0
-    if(navigationSpeedMps<=2.7777778)mapEngine.follow(snappedDisplayPosition,snappedBearing?:b)
+    if(navigationSpeedMps<=2.7777778)mapEngine.follow(snappedDisplayPosition,snappedBearing?:b,navigationSpeedMps*3.6)
    }
    val speed=calibratedSpeedKmh(loc)
    val routeSpeed=if(activeNavigation)routeSegmentSpeedKmh(loc) else null
