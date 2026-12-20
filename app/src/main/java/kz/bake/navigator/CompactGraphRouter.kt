@@ -113,7 +113,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
     fun calculate(
         startLat: Double, startLon: Double, endLat: Double, endLon: Double,
         excludedEdgeIndex: Int? = null, endRoadName: String? = null,
-        excludedEdgeIndices: Set<Int> = emptySet()
+        excludedEdgeIndices: Set<Int> = emptySet(),
+        preferMajorRoads: Boolean = false
     ): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
         val originSnap = snapToRoad(startLat, startLon, 100.0)
@@ -148,7 +149,13 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                 val distance = data.getInt(edgeBase + 4).toLong() and 0xffffffffL
                 val speed = normalizeSpeedKmh(data.getShort(edgeBase + 8).toInt() and 0xffff)
                 if (speed == 0) continue
-                val nextCost = current.cost + distance
+                val roadClassPenalty = when {
+                    !preferMajorRoads -> 1.0
+                    speed <= 20 -> 3.5
+                    speed <= 40 -> 1.8
+                    else -> 1.0
+                }
+                val nextCost = current.cost + (distance * roadClassPenalty).roundToLong()
                 if (nextCost < (distances[next] ?: Long.MAX_VALUE)) {
                     distances[next] = nextCost
                     previous[next] = current.node
@@ -205,18 +212,15 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         return Route(coordinates, routedDistance, duration, roadNames, routeEdges, segmentSpeedsKmh)
     }
 
-    /** Build distinct alternatives by blocking short stretches of the primary route. */
+    /** Build two distinct detours while discouraging low-speed residential/service links. */
     fun calculateAlternatives(startLat: Double, startLon: Double, endLat: Double, endLon: Double, endRoadName: String? = null): List<Route> {
         val primary = calculate(startLat, startLon, endLat, endLon, endRoadName = endRoadName)
         val edges = primary.edgeIndices
         if (edges.size < 4) return listOf(primary)
-
         val candidates = ArrayList<Route>()
-        val centers = listOf(edges.size / 3, (edges.size * 2) / 3, edges.size / 2)
+        val centers = listOf(edges.size / 4, edges.size / 2, (edges.size * 3) / 4, edges.size / 3, (edges.size * 2) / 3)
         for (center in centers) {
-            // Exclude a continuous section, not just one edge: otherwise A* often
-            // returns the same corridor through the immediately adjacent segment.
-            for (halfWidth in listOf(2, 4, 7)) {
+            for (halfWidth in listOf(2, 4, 7, 10, 14)) {
                 val from = (center - halfWidth).coerceAtLeast(1)
                 val to = (center + halfWidth).coerceAtMost(edges.lastIndex - 1)
                 val blocked = edges.subList(from, to + 1).toSet()
@@ -225,17 +229,24 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                     val candidate = calculate(
                         startLat, startLon, endLat, endLon,
                         endRoadName = endRoadName,
-                        excludedEdgeIndices = blocked
+                        excludedEdgeIndices = blocked,
+                        preferMajorRoads = true
                     )
+                    val candidateSet = candidate.edgeIndices.toSet()
+                    val overlapsExisting = candidates.any { existing ->
+                        val shared = existing.edgeIndices.count { it in candidateSet }
+                        shared.toDouble() / candidate.edgeIndices.size.coerceAtLeast(1) > 0.82
+                    }
                     if (candidate.edgeIndices != primary.edgeIndices &&
                         candidates.none { it.edgeIndices == candidate.edgeIndices } &&
+                        !overlapsExisting &&
                         candidate.distanceMeters <= (primary.distanceMeters * 2.5).toLong()
                     ) {
                         candidates.add(candidate)
                         break
                     }
                 } catch (_: Exception) {
-                    // Expand the blocked section and retry if no detour exists.
+                    // Try a wider blocked section or another point on the primary route.
                 }
             }
             if (candidates.size >= 2) break
