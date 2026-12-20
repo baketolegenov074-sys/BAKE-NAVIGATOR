@@ -316,7 +316,7 @@
         android:layout_gravity="bottom"
         android:layout_marginStart="10dp"
         android:layout_marginEnd="10dp"
-        android:layout_marginBottom="24dp"
+        android:layout_marginBottom="0dp"
         android:background="@drawable/bg_search_bar"
         android:elevation="22dp"
         android:orientation="vertical"
