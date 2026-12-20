@@ -92,6 +92,10 @@ class MainActivity : AppCompatActivity() {
  private var gpsReceiverRegistered=false
  private val gpsReceiver=object:BroadcastReceiver(){
   override fun onReceive(context:Context?,intent:Intent?){
+   if(intent?.action==GpsTrackingService.ACTION_ERROR){
+    setStatus("GPS: ${intent.getStringExtra(GpsTrackingService.EXTRA_MESSAGE)?:"ошибка"}")
+    return
+   }
    if(intent?.action!=GpsTrackingService.ACTION_LOCATION)return
    val loc=Location("gps").apply{
     latitude=intent.getDoubleExtra(GpsTrackingService.EXTRA_LATITUDE,0.0)
@@ -430,7 +434,7 @@ class MainActivity : AppCompatActivity() {
     mapEngine.follow(p,b)
    }
    refreshSpeedLimit(loc)
-   val speed=locationManager.speedKmh.coerceAtLeast(0f).toInt()
+   val speed=if(loc.hasSpeed()&&loc.speed.isFinite())(loc.speed*3.6f).toInt().coerceAtLeast(0) else locationManager.speedKmh.coerceAtLeast(0f).toInt()
    val limit=speedLimitKmh
    speedText.text=if(limit!=null)"$speed км/ч\nЛимит $limit" else "$speed км/ч\nЛимит —"
    speedText.setTextColor(if(limit!=null&&speed>limit+5)Color.RED else Color.BLACK)
@@ -446,7 +450,11 @@ class MainActivity : AppCompatActivity() {
  override fun onResume(){
   super.onResume();mapView.onResume()
   if(!gpsReceiverRegistered){
-   ContextCompat.registerReceiver(this,gpsReceiver,IntentFilter(GpsTrackingService.ACTION_LOCATION),ContextCompat.RECEIVER_NOT_EXPORTED)
+   val gpsFilter=IntentFilter().apply{
+    addAction(GpsTrackingService.ACTION_LOCATION)
+    addAction(GpsTrackingService.ACTION_ERROR)
+   }
+   ContextCompat.registerReceiver(this,gpsReceiver,gpsFilter,ContextCompat.RECEIVER_NOT_EXPORTED)
    gpsReceiverRegistered=true
   }
   if(::locationManager.isInitialized&&hasLocationPermission()&&!navigating)startGps()
