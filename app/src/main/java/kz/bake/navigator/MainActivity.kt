@@ -466,6 +466,7 @@ class MainActivity : AppCompatActivity() {
  }
  private fun startNavigation(){
   if(routePoints.isEmpty())return
+  mapEngine.hideAlternativeRoutes()
   routePoints=prependCurrentRoadPosition(routePoints)
   mapEngine.setRoute(routePoints)
   navigating=true
