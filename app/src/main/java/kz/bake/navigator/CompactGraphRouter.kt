@@ -77,34 +77,39 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
     private fun openFile(file: File) {
         require(file.isFile && file.length() in 41..Int.MAX_VALUE.toLong()) { "Неверный размер файла графа" }
         val ch = FileInputStream(file).channel
-        val data = ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size()).order(ByteOrder.LITTLE_ENDIAN)
-        require(String(ByteArray(8) { data.get(it) }) == "BAKEIDX1") { "Неверный формат графа BAKE" }
-        require(data.getInt(8) == 1) { "Версия графа не поддерживается" }
-        nodeCount = data.getLong(12).toInt()
-        edgeCount = data.getLong(20).toInt()
-        nameCount = data.getInt(28)
-        spatialCount = data.getLong(32).toInt()
-        require(nodeCount > 0 && edgeCount > 0 && nameCount > 0 && spatialCount == nodeCount) { "Повреждённый заголовок графа" }
-        edgesOffset = nodesOffset + nodeCount.toLong() * 40L
-        var cursor = edgesOffset + edgeCount.toLong() * 16L
-        val parsedNames = ArrayList<String>(nameCount)
-        repeat(nameCount) {
-            require(cursor + 2 <= ch.size()) { "Повреждённый список названий дорог" }
-            val length = data.getShort(cursor.toInt()).toInt() and 0xffff
-            cursor += 2
-            require(cursor + length <= ch.size()) { "Повреждённое название дороги" }
-            val bytes = ByteArray(length)
-            val view = data.duplicate()
-            view.position(cursor.toInt())
-            view.get(bytes)
-            parsedNames.add(String(bytes, Charsets.UTF_8))
-            cursor += length
+        try {
+            val data = ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size()).order(ByteOrder.LITTLE_ENDIAN)
+            require(String(ByteArray(8) { data.get(it) }) == "BAKEIDX1") { "Неверный формат графа BAKE" }
+            require(data.getInt(8) == 1) { "Версия графа не поддерживается" }
+            nodeCount = data.getLong(12).toInt()
+            edgeCount = data.getLong(20).toInt()
+            nameCount = data.getInt(28)
+            spatialCount = data.getLong(32).toInt()
+            require(nodeCount > 0 && edgeCount > 0 && nameCount > 0 && spatialCount == nodeCount) { "Повреждённый заголовок графа" }
+            edgesOffset = nodesOffset + nodeCount.toLong() * 40L
+            var cursor = edgesOffset + edgeCount.toLong() * 16L
+            val parsedNames = ArrayList<String>(nameCount)
+            repeat(nameCount) {
+                require(cursor + 2 <= ch.size()) { "Повреждённый список названий дорог" }
+                val length = data.getShort(cursor.toInt()).toInt() and 0xffff
+                cursor += 2
+                require(cursor + length <= ch.size()) { "Повреждённое название дороги" }
+                val bytes = ByteArray(length)
+                val view = data.duplicate()
+                view.position(cursor.toInt())
+                view.get(bytes)
+                parsedNames.add(String(bytes, Charsets.UTF_8))
+                cursor += length
+            }
+            spatialOffset = cursor
+            require(spatialOffset + spatialCount.toLong() * 16L <= ch.size()) { "Неполный индекс координат" }
+            names = parsedNames
+            channel = ch
+            mapped = data
+        } catch (e: Exception) {
+            ch.close()
+            throw e
         }
-        spatialOffset = cursor
-        require(spatialOffset + spatialCount.toLong() * 16L <= ch.size()) { "Неполный индекс координат" }
-        names = parsedNames
-        channel = ch
-        mapped = data
     }
 
     @Synchronized
