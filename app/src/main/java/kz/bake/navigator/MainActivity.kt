@@ -452,7 +452,7 @@ class MainActivity : AppCompatActivity() {
    button.isAllCaps=false;button.textSize=11f;button.minWidth=0;button.setPadding(12,4,12,4)
    button.setBackgroundColor(if(i==selectedRouteIndex)Color.rgb(25,118,210)else Color.LTGRAY)
    button.setTextColor(if(i==selectedRouteIndex)Color.WHITE else Color.DKGRAY)
-   button.setOnClickListener{if(!navigating&&!loadingRoute){applyRoute(i,false)}}
+   button.setOnClickListener{if(!loadingRoute&&i!=selectedRouteIndex){applyRoute(i,navigating)}}
    val params=LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,LinearLayout.LayoutParams.WRAP_CONTENT)
    params.marginEnd=8;routeOptionsView.addView(button,params)
   }
@@ -664,7 +664,7 @@ class MainActivity : AppCompatActivity() {
   mapEngine.follow(current,routeStartBearing?:currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0,currentLocation?.let{if(it.hasSpeed())it.speed*3.6 else 0.0}?:0.0);setStatus("Ведение маршрута включено")
  }
  private fun stopNavigation(){
-  navigating=false;maneuverBanner.visibility=View.GONE;routeMagnet.reset(realGpsLatLng?:current,currentLocation?.bearing?.toDouble());window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation()
+  navigating=false;maneuverBanner.visibility=View.GONE;routeMagnet.reset(realGpsLatLng?:current,currentLocation?.bearing?.toDouble());window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation();searchInput.text.clear();suggestions.visibility=View.GONE
   if(hasLocationPermission())startGps()
   goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));applyNavigationControlLayout(false);restoreRealGpsPosition();setStatus("Ведение остановлено; маршрут сохранён")
  }
@@ -682,6 +682,7 @@ class MainActivity : AppCompatActivity() {
   routePoints=emptyList();routePreviewBearing=null;activeRouteSpeedPoints=emptyList();activeRouteSegmentSpeedsKmh=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0;rerouteCooldownActive=false;rerouteCooldownDistanceMeters=0.0;rerouteCooldownMovingMs=0L;rerouteCooldownLastMovingAt=0L;rerouteCooldownLastPoint=null
   routeCard.visibility=View.GONE
   updateMapActionStackPosition()
+  searchInput.text.clear();suggestions.visibility=View.GONE
   searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE
   goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50));mapEngine.setRoute(emptyList());mapEngine.setDestination(null);mapEngine.setDestinationConnector(null,null);mapEngine.cameraTo(current);setStatus("Маршрут и финиш удалены")
  }
