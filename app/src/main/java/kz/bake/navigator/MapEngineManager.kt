@@ -131,8 +131,9 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
      if(pinchZooming){
       val target=zoomForSpeed(lastFollowSpeedKmh)
       manualZoomOffset=((map?.cameraPosition?.zoom?:target)-target).coerceIn(-3.0,3.0)
-      manualCameraHoldUntil=android.os.SystemClock.elapsedRealtime()
-     }else manualCameraHoldUntil=android.os.SystemClock.elapsedRealtime()+4000L
+     }
+     // Keep the user's last pan/pinch view for six seconds after the gesture ends.
+     manualCameraHoldUntil=android.os.SystemClock.elapsedRealtime()+6000L
      pinchZooming=false
     }
    }
