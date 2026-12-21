@@ -754,6 +754,11 @@ class MainActivity : AppCompatActivity() {
      navigationMotionHandler.removeCallbacks(navigationMotionTicker);navigationLastTickAt=0L;navigationSpeedMps=0.0
      routeMagnet.seed(roadPosition,roadBearing)
      mapEngine.updateRealLocation(loc,roadPosition,roadBearing)
+     // Free-drive mode follows the snapped road position so the GPS marker stays centered.
+     if(!routeSimulation.isSimulationActive){
+      val freeDriveBearing=roadBearing?:travelBearing?:if(loc.hasBearing())loc.bearing.toDouble() else mapEngine.map?.cameraPosition?.bearing?:0.0
+      mapEngine.follow(roadPosition,freeDriveBearing,speedKmh)
+     }
     }
    if(navigating&&!routeSimulation.isSimulationActive)updateManeuverBanner(p) else maneuverBanner.visibility=View.GONE
    val now=System.currentTimeMillis()
@@ -771,7 +776,13 @@ class MainActivity : AppCompatActivity() {
        val refreshedRouteMatch=if(activeNavigationSnap)routeMagnet.snap(routePoints,raw,if(latest.hasBearing())latest.bearing.toDouble() else null,refreshedSpeedKmh) else null
        val display=if(activeNavigationSnap)refreshedRouteMatch?.position?:raw else local?.let{LatLng(it.latitude,it.longitude)}?:refreshed?.position?:raw
        val displayBearing=if(activeNavigationSnap)refreshedRouteMatch?.bearing?:if(latest.hasBearing())latest.bearing.toDouble() else null else local?.bearing?:refreshed?.bearing
-       if(!activeNavigationSnap)mapEngine.updateRealLocation(latest,display,displayBearing)
+       if(!activeNavigationSnap){
+        mapEngine.updateRealLocation(latest,display,displayBearing)
+        if(!routeSimulation.isSimulationActive){
+         val refreshBearing=displayBearing?:if(latest.hasBearing())latest.bearing.toDouble() else mapEngine.map?.cameraPosition?.bearing?:0.0
+         mapEngine.follow(display,refreshBearing,refreshedSpeedKmh)
+        }
+       }
       if(navigating&&!routeSimulation.isSimulationActive)refreshedRouteMatch?.let{mapEngine.setRouteAhead(routePoints,it.position,it.segmentIndex)}
      }
     }
