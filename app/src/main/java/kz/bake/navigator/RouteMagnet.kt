@@ -152,6 +152,18 @@ class RouteMagnet {
         if (bearing != null) displayedBearing = bearing
     }
 
+    /** Seed the magnet with a verified projection onto the active route. */
+    fun seedRouteMatch(match: Match) {
+        markerAnimator?.cancel()
+        markerAnimator = null
+        lastAcceptedMatch = match
+        displayedPosition = match.position
+        displayedBearing = match.bearing
+    }
+
+    /** Last accepted route projection; used during short GPS dropouts. */
+    fun currentMatch(): Match? = lastAcceptedMatch
+
     /** Call only when a new route/navigation session replaces the previous route. */
     fun reset(position: LatLng? = null, bearing: Double? = null) {
         markerAnimator?.cancel()
