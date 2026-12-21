@@ -23,18 +23,27 @@ internal class GraphAutoLoader(context: Context) {
         .build()
 
     fun findExistingGraph(includeExternalStorage: Boolean): File? {
-        val candidates = ArrayList<File>()
+        val searchDirectories = ArrayList<File>()
         if (includeExternalStorage) {
             @Suppress("DEPRECATION")
             val externalRoot = Environment.getExternalStorageDirectory()
-            candidates.add(File(externalRoot, "0001/kazakhstan.bri"))
+            searchDirectories.add(File(externalRoot, "0001"))
             @Suppress("DEPRECATION")
             val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            candidates.add(File(downloads, "0001/kazakhstan.bri"))
+            searchDirectories.add(File(downloads, "0001"))
         }
-        candidates.add(File(appContext.filesDir, "kazakhstan.bri"))
-        candidates.add(File(appContext.filesDir, "0001/kazakhstan.bri"))
-        return candidates.firstOrNull { isValidGraphFile(it) }
+        searchDirectories.add(appContext.filesDir)
+        searchDirectories.add(File(appContext.filesDir, "0001"))
+
+        for (directory in searchDirectories) {
+            val briFiles = directory.listFiles()
+                ?.filter { it.isFile && it.extension.equals("bri", ignoreCase = true) }
+                ?.sortedBy { if (it.name.equals("kazakhstan.bri", ignoreCase = true)) 0 else 1 }
+                ?: continue
+            val valid = briFiles.firstOrNull { isValidGraphFile(it) }
+            if (valid != null) return valid
+        }
+        return null
     }
 
     fun downloadLatestReleaseGraph(): File {

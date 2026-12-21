@@ -886,7 +886,7 @@ class MainActivity : AppCompatActivity() {
  override fun onStart(){super.onStart();mapView.onStart()}
  override fun onResume(){
   super.onResume();mapView.onResume()
-  if(graphStorageSettingsInFlight){
+  if(graphStorageSettingsInFlight&&!offlineRouter.isReady()&&hasGraphStorageAccess()){
    graphStorageSettingsInFlight=false
    startAutomaticGraphLoad(skipPermissionPrompt=true)
   }
