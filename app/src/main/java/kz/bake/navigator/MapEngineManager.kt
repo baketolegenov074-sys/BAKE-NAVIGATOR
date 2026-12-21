@@ -108,6 +108,8 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
  private var manualZoomOffset=0.0
  private var lastFollowBearing=Double.NaN
  private var lastFollowSpeedKmh=0.0
+ private var stableMapHeading:Double?=null
+ private var headingUnlockStartedAt=0L
  private val http=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
  private var lastPoiLoad=0L
  private var alternativeRouteIndices:List<Int> = emptyList()
@@ -524,9 +526,29 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    else->17.8-(speed-20.0)*(2.1/40.0)
   }
  }
- fun follow(p:LatLng,bearing:Double,speedKmh:Double=0.0){
+ fun stableHeading(candidate:Double?,speedKmh:Double):Double{
+   val now=android.os.SystemClock.elapsedRealtime()
+   if(stableMapHeading==null)stableMapHeading=map?.cameraPosition?.bearing?:0.0
+   if(speedKmh<10.0){
+    headingUnlockStartedAt=0L
+    return stableMapHeading!!
+   }
+   if(speedKmh>12.0&&candidate!=null&&candidate.isFinite()){
+    if(headingUnlockStartedAt==0L)headingUnlockStartedAt=now
+    if(now-headingUnlockStartedAt>=3000L){
+     val current=stableMapHeading!!
+     val delta=((candidate-current+540.0)%360.0)-180.0
+     stableMapHeading=(current+delta.coerceIn(-12.0,12.0)*0.22+360.0)%360.0
+    }
+   }else if(speedKmh<=12.0){
+    headingUnlockStartedAt=0L
+   }
+   return stableMapHeading!!
+  }
+  fun follow(p:LatLng,bearing:Double,speedKmh:Double=0.0){
   val now=android.os.SystemClock.elapsedRealtime()
   lastFollowSpeedKmh=speedKmh
+   val cameraBearing=stableHeading(bearing,speedKmh)
   if(mapTouchActive||now<manualCameraHoldUntil)return
   val previous=lastFollowPosition
   val camera=map?.cameraPosition
@@ -534,11 +556,11 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   val targetZoom=(zoomForSpeed(speedKmh)+manualZoomOffset).coerceIn(14.5,19.0)
   if(previous!=null&&now-lastFollowAt<180L){
    val moved=FloatArray(1);android.location.Location.distanceBetween(previous.latitude,previous.longitude,p.latitude,p.longitude,moved)
-   val bearingChange=if(lastFollowBearing.isFinite())kotlin.math.abs(((bearing-lastFollowBearing+540.0)%360.0)-180.0)else 360.0
+   val bearingChange=if(lastFollowBearing.isFinite())kotlin.math.abs(((cameraBearing-lastFollowBearing+540.0)%360.0)-180.0)else 360.0
    if(moved[0]<1.0f&&bearingChange<1.5&&kotlin.math.abs(currentZoom-targetZoom)<0.12)return
   }
-  lastFollowAt=now;lastFollowPosition=p;lastFollowBearing=bearing
-  map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(targetZoom).tilt(50.0).bearing(bearing).build()),220)
+  lastFollowAt=now;lastFollowPosition=p;lastFollowBearing=cameraBearing
+  map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(targetZoom).tilt(50.0).bearing(cameraBearing).build()),220)
  }
  fun loadLogo(image:ImageView){scope.launch(Dispatchers.IO){try{
   val bytes=http.newCall(Request.Builder().url("https://www.maptoolkit.org/assets/maptoolkit-attribution.png").header("User-Agent","BAKE-Navigator/1.0").build()).execute().use{if(!it.isSuccessful)return@launch;it.body?.bytes()?:return@launch}
