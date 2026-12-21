@@ -835,8 +835,8 @@ class MainActivity : AppCompatActivity() {
       val refreshed=if(local==null)roadSnapEngine.snapMatch(latest) else null
       val activeNavigationSnap=navigating&&!routeSimulation.isSimulationActive
        val refreshedSpeedKmh=if(latest.hasSpeed())latest.speed.toDouble()*3.6 else 0.0
-       val refreshedRouteMatch=if(activeNavigationSnap)routeMagnet.snap(routePoints,raw,if(latest.hasBearing())latest.bearing.toDouble() else null,refreshedSpeedKmh) else null
-       val display=if(activeNavigationSnap)refreshedRouteMatch?.position?:raw else local?.let{LatLng(it.latitude,it.longitude)}?:refreshed?.position?:raw
+       val refreshedRouteMatch=if(activeNavigationSnap)routeMagnet.snap(routePoints,raw,if(latest.hasBearing())latest.bearing.toDouble() else null,refreshedSpeedKmh)?:routeMagnet.currentMatch() else null
+       val display=if(activeNavigationSnap)refreshedRouteMatch?.position?:routePoints.firstOrNull()?.let{LatLng(it.latitude(),it.longitude())}?:raw else local?.let{LatLng(it.latitude,it.longitude)}?:refreshed?.position?:raw
        val displayBearing=if(activeNavigationSnap)refreshedRouteMatch?.bearing?:forwardRouteBearing(routePoints)?:if(latest.hasBearing())latest.bearing.toDouble() else null else local?.bearing?:refreshed?.bearing
        if(!activeNavigationSnap){
         mapEngine.updateRealLocation(latest,display,displayBearing)
