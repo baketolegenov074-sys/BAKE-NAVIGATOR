@@ -642,19 +642,30 @@ class MainActivity : AppCompatActivity() {
  }
  private fun startNavigation(){
   if(routePoints.isEmpty())return
+  val gpsFix=currentLocation
+  val gpsAgeMs=gpsFix?.let{System.currentTimeMillis()-it.time}?:Long.MAX_VALUE
+  if(gpsFix==null||gpsAgeMs !in 0L..15_000L||realGpsLatLng==null){
+   setStatus("Ждём актуальную позицию GPS — навигация не запущена")
+   startGps()
+   return
+  }
+  val gpsAnchor=realGpsLatLng!!
+  current=gpsAnchor
   rerouteCooldownActive=false;rerouteCooldownDistanceMeters=0.0;rerouteCooldownMovingMs=0L;rerouteCooldownLastMovingAt=0L;rerouteCooldownLastPoint=null
   mapEngine.setAlternativeRoutes(alternatives.map{it.points},selectedRouteIndex)
   routePoints=prependCurrentRoadPosition(routePoints)
   val routeStartBearing=forwardRouteBearing(routePoints)
-  routeMagnet.reset(current,routeStartBearing?:currentLocation?.bearing?.toDouble())
+  routeMagnet.reset(gpsAnchor,routeStartBearing?:gpsFix.bearing.takeIf{gpsFix.hasBearing()}?.toDouble())
   val initialRouteMatch=seedRouteMagnetFromGps()
-  if(initialRouteMatch!=null){
-   routeMagnet.seedRouteMatch(initialRouteMatch)
-   navigationVisualProgressMeters=initialRouteMatch.routeProgressMeters
-   navigationCorrectionMeters=0.0
-   navigationCorrectionElapsedMs=0.0
-   navigationLastTickAt=0L
+  if(initialRouteMatch==null){
+   setStatus("Маршрут далеко от GPS. Постройте маршрут заново от вашего местоположения.")
+   return
   }
+  routeMagnet.seedRouteMatch(initialRouteMatch)
+  navigationVisualProgressMeters=initialRouteMatch.routeProgressMeters
+  navigationCorrectionMeters=0.0
+  navigationCorrectionElapsedMs=0.0
+  navigationLastTickAt=0L
   mapEngine.setRoute(routePoints)
   navigating=true
   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -672,10 +683,11 @@ class MainActivity : AppCompatActivity() {
   val navigationBearing=routeStartBearing?:currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0
   // Start with the forward route direction; keep this heading while stopped.
   mapEngine.resetStableHeading(navigationBearing)
-  val startPosition=initialRouteMatch?.position?:current
-  val startBearing=initialRouteMatch?.bearing?:navigationBearing
-  currentLocation?.let{mapEngine.updateRealLocation(it,startPosition,startBearing,snapImmediately=true)}
-  mapEngine.follow(startPosition,startBearing,currentLocation?.let{if(it.hasSpeed())it.speed*3.6 else 0.0}?:0.0);setStatus("Ведение маршрута включено")
+  val startPosition=initialRouteMatch.position
+  val startBearing=initialRouteMatch.bearing
+  mapEngine.updateRealLocation(gpsFix,startPosition,startBearing,snapImmediately=true)
+  // Keep the camera anchored to the live GPS location, not a city fallback or route origin.
+  mapEngine.follow(gpsAnchor,startBearing,if(gpsFix.hasSpeed())gpsFix.speed*3.6 else 0.0);setStatus("Ведение маршрута включено")
  }
  private fun stopNavigation(){
   navigating=false;maneuverBanner.visibility=View.GONE;routeMagnet.reset(realGpsLatLng?:current,currentLocation?.bearing?.toDouble());window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation();searchInput.text.clear();suggestions.visibility=View.GONE
