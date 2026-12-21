@@ -526,6 +526,12 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    else->17.8-(speed-20.0)*(2.1/40.0)
   }
  }
+ fun resetStableHeading(heading:Double?){
+  if(heading==null||!heading.isFinite())return
+  stableMapHeading=((heading%360.0)+360.0)%360.0
+  headingUnlockStartedAt=0L
+  lastFollowBearing=Double.NaN
+ }
  fun stableHeading(candidate:Double?,speedKmh:Double):Double{
    val now=android.os.SystemClock.elapsedRealtime()
    if(stableMapHeading==null)stableMapHeading=map?.cameraPosition?.bearing?:0.0
