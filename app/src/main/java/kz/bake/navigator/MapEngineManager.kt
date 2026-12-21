@@ -506,7 +506,16 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
    ))) else src?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
   }
  }
- fun cameraTo(p:LatLng,zoom:Double=14.5){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(0.0).build()),500)}
+ fun cameraTo(p:LatLng,zoom:Double=14.5,bearing:Double=0.0){map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p).zoom(zoom).tilt(0.0).bearing(bearing).build()),650)}
+ fun adjustZoom(delta:Double){
+  val m=map?:return
+  val now=android.os.SystemClock.elapsedRealtime()
+  val camera=m.cameraPosition
+  val nextZoom=(camera.zoom+delta).coerceIn(12.0,20.0)
+  manualZoomOffset=(nextZoom-zoomForSpeed(lastFollowSpeedKmh)).coerceIn(-3.0,3.0)
+  manualCameraHoldUntil=now+900L
+  m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(camera.target).zoom(nextZoom).tilt(camera.tilt).bearing(camera.bearing).build()),280)
+ }
  private fun zoomForSpeed(speedKmh:Double):Double{
   val speed=speedKmh.coerceAtLeast(0.0)
   return when{
