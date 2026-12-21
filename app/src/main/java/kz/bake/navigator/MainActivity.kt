@@ -20,6 +20,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -258,6 +260,7 @@ class MainActivity : AppCompatActivity() {
         var received=0L
         var lastPercent=-1
         while(true){
+         currentCoroutineContext().ensureActive()
          val count=input.read(buffer)
          if(count<0)break
          output.write(buffer,0,count)
@@ -953,6 +956,6 @@ class MainActivity : AppCompatActivity() {
   super.onStop();mapView.onStop()
  }
  override fun onLowMemory(){super.onLowMemory();mapView.onLowMemory()}
- override fun onDestroy(){navigationMotionHandler.removeCallbacks(navigationMotionTicker);routeMagnet.cancelAnimation();searchJob?.cancel();roadRefreshJob?.cancel();if(::offlineRouter.isInitialized)offlineRouter.close();locationManager.release();routeSimulation.release();voice.release();mapView.onDestroy();super.onDestroy()}
+ override fun onDestroy(){graphDownloadJob?.cancel();navigationMotionHandler.removeCallbacks(navigationMotionTicker);routeMagnet.cancelAnimation();searchJob?.cancel();roadRefreshJob?.cancel();if(::offlineRouter.isInitialized)offlineRouter.close();locationManager.release();routeSimulation.release();voice.release();mapView.onDestroy();super.onDestroy()}
  override fun onSaveInstanceState(outState:Bundle){super.onSaveInstanceState(outState);mapView.onSaveInstanceState(outState)}
 }
