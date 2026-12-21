@@ -593,7 +593,7 @@ class MainActivity : AppCompatActivity() {
   }
   maneuverDistance.text="${distance[0].roundToInt()} м"
   val maneuverPosition=LatLng(step.latitude,step.longitude)
-   val streetName=step.roadName.trim().ifBlank{offlineRouter.roadNameAt(maneuverPosition)}.ifBlank{mapEngine.roadNameAt(maneuverPosition)}
+   val streetName=step.roadName.trim().ifBlank{offlineRouter.roadNameAt(maneuverPosition.latitude,maneuverPosition.longitude)}.ifBlank{mapEngine.roadNameAt(maneuverPosition.latitude,maneuverPosition.longitude)}
   maneuverStreet.text=streetName.ifBlank{"Улица не определена"}
   maneuverBanner.visibility=View.VISIBLE
  }
