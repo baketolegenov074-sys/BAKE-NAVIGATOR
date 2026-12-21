@@ -24,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -214,7 +216,14 @@ class MainActivity : AppCompatActivity() {
   findViewById<View>(R.id.maptoolkitCredit).setOnClickListener{openCredit("https://maptoolkit.com/copyright")}
   findViewById<View>(R.id.osmCredit).setOnClickListener{openCredit("https://www.openstreetmap.org/copyright")}
   setupSearch();setupControls()
-  mapEngine.initialize(mapView,{p->hideKeyboard();searchInput.clearFocus();requestRoute(p)},{index->if(index in alternatives.indices)applyRoute(index,navigating)},{checkLocationPermission();setStatus("Карта готова");loadLocalGraphIfAvailable()})
+  mapEngine.initialize(mapView,{p->
+    searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE;searchInput.setText("Определяем адрес…")
+    lifecycleScope.launch{
+     val address=withContext(Dispatchers.IO){routes.reverseGeocode(p.latitude,p.longitude)}
+     val label=address.ifBlank{"Без названия · ${"%.5f".format(Locale.US,p.latitude)}, ${"%.5f".format(Locale.US,p.longitude)}"}
+     searchInput.setText(label);hideKeyboard();searchInput.clearFocus();requestRoute(p,label)
+    }
+   },{index->if(index in alternatives.indices)applyRoute(index,navigating)},{checkLocationPermission();setStatus("Карта готова");loadLocalGraphIfAvailable()})
  }
 
  private fun loadLocalGraphIfAvailable(){
@@ -329,6 +338,7 @@ class MainActivity : AppCompatActivity() {
 
  private fun requestRoute(end:LatLng,roadName:String?=null){
   routingJob?.cancel()
+  alternativeRefreshJob?.cancel();alternativeRefreshJob=null
   routingJob=null
   loadingRoute=false
   val currentId=++routeRequestId
@@ -351,10 +361,11 @@ class MainActivity : AppCompatActivity() {
    finally{if(currentId==routeRequestId){loadingRoute=false;routingJob=null}}
   }
  }
- private fun buildRoutesWithOfflineFirst(start:LatLng,end:LatLng,endRoadName:String?=null):List<RouteAndSearchManager.RouteResult>{
+ private suspend fun buildRoutesWithOfflineFirst(start:LatLng,end:LatLng,endRoadName:String?=null):List<RouteAndSearchManager.RouteResult>{
+   val routeJob=currentCoroutineContext()
   if(!offlineRouter.isReady())error("BAKE ROUTER: граф Казахстана не загружен. OSRM отключён.")
   val localRoutes=try{
-   offlineRouter.calculateAlternatives(start.latitude,start.longitude,end.latitude,end.longitude,endRoadName)
+   offlineRouter.calculateAlternatives(start.latitude,start.longitude,end.latitude,end.longitude,endRoadName){routeJob.ensureActive()}
   }catch(e:Exception){
    throw IllegalStateException("BAKE ROUTER не смог построить маршрут: ${e.message?: "ошибка локального графа"}. OSRM отключён.",e)
   }
@@ -399,7 +410,7 @@ class MainActivity : AppCompatActivity() {
   nextStepIndex=if(activeSteps.firstOrNull()?.maneuverType=="depart")1 else 0
   announcedManeuverIndex=-1;arrivalApproachAnnounced=false;offRouteFixes=0
   mapEngine.setRoute(routePoints)
-  routeInfo.text=String.format(Locale.getDefault(),"%.1f км  ·  %d мин",result.distanceMeters/1000.0,(result.durationSeconds/60.0).toInt().coerceAtLeast(1))
+  routeInfo.text=(destinationRoadName?.takeIf{it.isNotBlank()}?.let{"$it\n"}?:"")+String.format(Locale.getDefault(),"%.1f км  ·  %d мин",result.distanceMeters/1000.0,(result.durationSeconds/60.0).toInt().coerceAtLeast(1))
   renderRouteOptions()
   routeCard.visibility=View.VISIBLE
   updateMapActionStackPosition()
@@ -581,9 +592,8 @@ class MainActivity : AppCompatActivity() {
    else->"↑"
   }
   maneuverDistance.text="${distance[0].roundToInt()} м"
-  val streetName=step.roadName.trim().ifBlank{
-   mapEngine.roadNameAt(LatLng(step.latitude,step.longitude))
-  }
+  val maneuverPosition=LatLng(step.latitude,step.longitude)
+   val streetName=step.roadName.trim().ifBlank{offlineRouter.roadNameAt(maneuverPosition)}.ifBlank{mapEngine.roadNameAt(maneuverPosition)}
   maneuverStreet.text=streetName.ifBlank{"Улица не определена"}
   maneuverBanner.visibility=View.VISIBLE
  }
@@ -646,6 +656,7 @@ class MainActivity : AppCompatActivity() {
  }
  private fun resetRoute(){
   val wasNavigating=navigating
+  alternativeRefreshJob?.cancel();alternativeRefreshJob=null;lastAlternativeRefreshAt=0L
   navigating=false
   if(wasNavigating)stopService(Intent(this,GpsTrackingService::class.java))
   if(hasLocationPermission())startGps()
