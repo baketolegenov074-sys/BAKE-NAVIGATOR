@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity() {
  private var pendingDestinationRoadName:String?=null
  private var destinationRoadName:String?=null
  private var routePoints:List<Point> = emptyList()
+ private var routePreviewBearing:Double?=null
  private var navigating=false
  private var loadingRoute=false
  private var routingJob:Job?=null
@@ -301,8 +302,8 @@ class MainActivity : AppCompatActivity() {
    }
    menu.show()
   }
-  findViewById<Button>(R.id.btnZoomIn).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomIn(),180)}
-  findViewById<Button>(R.id.btnZoomOut).setOnClickListener{mapEngine.map?.animateCamera(CameraUpdateFactory.zoomOut(),180)}
+  findViewById<Button>(R.id.btnZoomIn).setOnClickListener{mapEngine.adjustZoom(1.0)}
+  findViewById<Button>(R.id.btnZoomOut).setOnClickListener{mapEngine.adjustZoom(-1.0)}
   findViewById<Button>(R.id.btnMyLocation).setOnClickListener{
    val position=realGpsLatLng
    if(position!=null){voice.speakEvent(47,"Показываю ваше местоположение");mapEngine.cameraTo(position,if(navigating)17.0 else 16.0)}
@@ -353,7 +354,7 @@ class MainActivity : AppCompatActivity() {
     if(currentId!=routeRequestId)return@launch
     if(found.isEmpty())error("Маршрут не найден")
     alternatives=found;selectedRouteIndex=0;applyRoute(0,false)
-    voice.speakEvent(38,"Маршрут построен");mapEngine.cameraTo(end,14.5)
+    voice.speakEvent(38,"Маршрут построен")
     searchPanel.visibility=View.GONE;showSearchButton.visibility=View.VISIBLE
     setStatus("BAKE ROUTER: локальный маршрут построен")
    }catch(e:CancellationException){throw e}
@@ -426,7 +427,7 @@ class MainActivity : AppCompatActivity() {
   renderRouteOptions()
   routeCard.visibility=View.VISIBLE
   updateMapActionStackPosition()
-  if(!keepNavigation){navigating=false;routeSimulation.stopSimulation();restoreRealGpsPosition();goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50))}
+  if(!keepNavigation){navigating=false;routeSimulation.stopSimulation();restoreRealGpsPosition();routePreviewBearing=forwardRouteBearing(routePoints);val previewStart=routePoints.firstOrNull()?.let{LatLng(it.latitude(),it.longitude())}?:current;val previewBearing=routePreviewBearing?:0.0;currentLocation?.let{mapEngine.updateRealLocation(it,previewStart,previewBearing,snapImmediately=true)};mapEngine.cameraTo(previewStart,16.0,previewBearing);goButton.text="ПОЕХАЛИ";goButton.setBackgroundColor(Color.rgb(46,125,50))}
   else{navigating=true;goButton.text="ЗАВЕРШИТЬ";goButton.setBackgroundColor(Color.rgb(239,124,0))}
  }
  private fun prependCurrentRoadPosition(points:List<Point>):List<Point>{
@@ -678,7 +679,7 @@ class MainActivity : AppCompatActivity() {
   routeRequestId++
   routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;pendingDestinationRoadName=null;destination=null;destinationRoadName=null
   maneuverBanner.visibility=View.GONE
-  routePoints=emptyList();activeRouteSpeedPoints=emptyList();activeRouteSegmentSpeedsKmh=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0;rerouteCooldownActive=false;rerouteCooldownDistanceMeters=0.0;rerouteCooldownMovingMs=0L;rerouteCooldownLastMovingAt=0L;rerouteCooldownLastPoint=null
+  routePoints=emptyList();routePreviewBearing=null;activeRouteSpeedPoints=emptyList();activeRouteSegmentSpeedsKmh=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0;rerouteCooldownActive=false;rerouteCooldownDistanceMeters=0.0;rerouteCooldownMovingMs=0L;rerouteCooldownLastMovingAt=0L;rerouteCooldownLastPoint=null
   routeCard.visibility=View.GONE
   updateMapActionStackPosition()
   searchPanel.visibility=View.VISIBLE;showSearchButton.visibility=View.GONE
@@ -777,11 +778,14 @@ class MainActivity : AppCompatActivity() {
     }else{
      navigationMotionHandler.removeCallbacks(navigationMotionTicker);navigationLastTickAt=0L;navigationSpeedMps=0.0
      routeMagnet.seed(roadPosition,roadBearing)
-     mapEngine.updateRealLocation(loc,roadPosition,roadBearing)
-     // Free-drive mode follows the snapped road position so the GPS marker stays centered.
+     val previewBearing=if(routePoints.isNotEmpty()&&!navigating)routePreviewBearing else null
+     val displayBearing=previewBearing?:roadBearing
+     mapEngine.updateRealLocation(loc,if(previewBearing!=null)routePoints.firstOrNull()?.let{LatLng(it.latitude(),it.longitude())}?:roadPosition else roadPosition,displayBearing)
+     // Free-drive mode follows the snapped road position; route preview keeps its first segment facing up.
      if(!routeSimulation.isSimulationActive){
-      val freeDriveBearing=roadBearing?:travelBearing?:if(loc.hasBearing())loc.bearing.toDouble() else mapEngine.map?.cameraPosition?.bearing?:0.0
-      mapEngine.follow(roadPosition,freeDriveBearing,speedKmh)
+      val freeDriveBearing=previewBearing?:roadBearing?:travelBearing?:if(loc.hasBearing())loc.bearing.toDouble() else mapEngine.map?.cameraPosition?.bearing?:0.0
+      val followPosition=if(previewBearing!=null)routePoints.firstOrNull()?.let{LatLng(it.latitude(),it.longitude())}?:roadPosition else roadPosition
+      mapEngine.follow(followPosition,freeDriveBearing,speedKmh)
      }
     }
    if(navigating&&!routeSimulation.isSimulationActive)updateManeuverBanner(p) else maneuverBanner.visibility=View.GONE
