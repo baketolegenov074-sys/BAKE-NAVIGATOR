@@ -27,10 +27,10 @@ internal class GraphAutoLoader(context: Context) {
         if (includeExternalStorage) {
             @Suppress("DEPRECATION")
             val externalRoot = Environment.getExternalStorageDirectory()
-            searchDirectories.add(File(externalRoot, "0001"))
             @Suppress("DEPRECATION")
             val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             searchDirectories.add(File(downloads, "0001"))
+            searchDirectories.add(File(externalRoot, "0001"))
         }
         searchDirectories.add(appContext.filesDir)
         searchDirectories.add(File(appContext.filesDir, "0001"))
