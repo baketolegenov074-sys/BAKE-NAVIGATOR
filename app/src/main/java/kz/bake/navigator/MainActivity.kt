@@ -647,6 +647,14 @@ class MainActivity : AppCompatActivity() {
   routePoints=prependCurrentRoadPosition(routePoints)
   val routeStartBearing=forwardRouteBearing(routePoints)
   routeMagnet.reset(current,routeStartBearing?:currentLocation?.bearing?.toDouble())
+  val initialRouteMatch=seedRouteMagnetFromGps()
+  if(initialRouteMatch!=null){
+   routeMagnet.seedRouteMatch(initialRouteMatch)
+   navigationVisualProgressMeters=initialRouteMatch.routeProgressMeters
+   navigationCorrectionMeters=0.0
+   navigationCorrectionElapsedMs=0.0
+   navigationLastTickAt=0L
+  }
   mapEngine.setRoute(routePoints)
   navigating=true
   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -664,7 +672,10 @@ class MainActivity : AppCompatActivity() {
   val navigationBearing=routeStartBearing?:currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0
   // Start with the forward route direction; keep this heading while stopped.
   mapEngine.resetStableHeading(navigationBearing)
-  mapEngine.follow(current,navigationBearing,currentLocation?.let{if(it.hasSpeed())it.speed*3.6 else 0.0}?:0.0);setStatus("Ведение маршрута включено")
+  val startPosition=initialRouteMatch?.position?:current
+  val startBearing=initialRouteMatch?.bearing?:navigationBearing
+  currentLocation?.let{mapEngine.updateRealLocation(it,startPosition,startBearing,snapImmediately=true)}
+  mapEngine.follow(startPosition,startBearing,currentLocation?.let{if(it.hasSpeed())it.speed*3.6 else 0.0}?:0.0);setStatus("Ведение маршрута включено")
  }
  private fun stopNavigation(){
   navigating=false;maneuverBanner.visibility=View.GONE;routeMagnet.reset(realGpsLatLng?:current,currentLocation?.bearing?.toDouble());window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation();searchInput.text.clear();suggestions.visibility=View.GONE
@@ -729,6 +740,25 @@ class MainActivity : AppCompatActivity() {
   val last=routePoints.last()
   return Triple(LatLng(last.latitude(),last.longitude()),0.0,routePoints.lastIndex-1)
  }
+ private fun seedRouteMagnetFromGps():RouteMagnet.Match?{
+  if(routePoints.size<2)return null
+  val gps=realGpsLatLng?:current
+  val accuracy=currentLocation?.accuracy?.toDouble()?.takeIf{it.isFinite()&&it>0.0}?:25.0
+  val maxDistance=maxOf(45.0,accuracy*1.5).coerceAtMost(90.0)
+  val heading=currentLocation?.takeIf{it.hasBearing()&&it.hasSpeed()&&it.speed>=2.5f}?.bearing?.toDouble()
+  val projected=mapEngine.snapToRouteMatch(routePoints,gps,heading,maxDistance)?:return null
+  var progress=0.0
+  for(i in 0 until projected.segmentIndex){
+   val a=routePoints[i];val b=routePoints[i+1];val distance=FloatArray(1)
+   Location.distanceBetween(a.latitude(),a.longitude(),b.latitude(),b.longitude(),distance)
+   progress+=distance[0].toDouble()
+  }
+  val segmentStart=routePoints[projected.segmentIndex]
+  val partial=FloatArray(1)
+  Location.distanceBetween(segmentStart.latitude(),segmentStart.longitude(),projected.position.latitude,projected.position.longitude,partial)
+  progress+=partial[0].toDouble()
+  return RouteMagnet.Match(projected.position,projected.bearing,projected.segmentIndex,projected.distanceMeters,progress)
+ }
  private fun updateNavigationMotion(loc:Location,match:RouteMagnet.Match?,speedKmh:Double){
   navigationLastLocation=loc
   navigationSpeedMps=if(loc.hasSpeed()&&loc.speed.isFinite())loc.speed.toDouble().coerceAtLeast(0.0) else speedKmh/3.6
@@ -765,8 +795,9 @@ class MainActivity : AppCompatActivity() {
     val activeNavigationSnap=navigating&&!routeSimulation.isSimulationActive
     // Lock the marker to the active route while raw GPS is within 25 metres.
     val speedKmh=if(loc.hasSpeed())loc.speed.toDouble()*3.6 else 0.0
-    val activeRouteMatch=if(activeNavigationSnap)routeMagnet.snap(routePoints,p,travelBearing,speedKmh) else null
-    val snappedDisplayPosition=if(activeNavigationSnap)activeRouteMatch?.position?:p else roadPosition
+    val activeRouteMatch=if(activeNavigationSnap)routeMagnet.snap(routePoints,p,travelBearing,speedKmh)?:routeMagnet.currentMatch() else null
+    // Keep the navigation marker on the route during short GPS errors.
+    val snappedDisplayPosition=if(activeNavigationSnap)activeRouteMatch?.position?:routePoints.firstOrNull()?.let{LatLng(it.latitude(),it.longitude())}?:p else roadPosition
     val snappedBearing=if(activeNavigationSnap)activeRouteMatch?.bearing?:forwardRouteBearing(routePoints)?:travelBearing else roadBearing
     if(activeNavigationSnap){
      val routeHeading=snappedBearing?:forwardRouteBearing(routePoints)
