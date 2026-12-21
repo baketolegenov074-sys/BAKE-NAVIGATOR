@@ -74,6 +74,7 @@ class MainActivity : AppCompatActivity() {
  private val graphDownloadUrl="https://github.com/baketolegenov074-sys/BAKE-ROUTER/releases/download/kazakhstan-bri-latest/kazakhstan.bri"
  private val graphPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){ uri->
   if(uri!=null){
+   graphDownloadJob?.cancel()
    lifecycleScope.launch{
     setStatus("Копируем граф Казахстана…")
     try{
