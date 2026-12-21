@@ -29,6 +29,9 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.geojson.Point
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -67,6 +70,8 @@ class MainActivity : AppCompatActivity() {
  private lateinit var voice:NavigationVoiceHelper
  private val routes=RouteAndSearchManager()
  private lateinit var offlineRouter:CompactGraphRouter
+ private var graphDownloadJob:Job?=null
+ private val graphDownloadUrl="https://github.com/baketolegenov074-sys/BAKE-ROUTER/releases/download/kazakhstan-bri-latest/kazakhstan.bri"
  private val graphPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){ uri->
   if(uri!=null){
    lifecycleScope.launch{
@@ -213,7 +218,80 @@ class MainActivity : AppCompatActivity() {
   findViewById<View>(R.id.maptoolkitCredit).setOnClickListener{openCredit("https://maptoolkit.com/copyright")}
   findViewById<View>(R.id.osmCredit).setOnClickListener{openCredit("https://www.openstreetmap.org/copyright")}
   setupSearch();setupControls()
-  mapEngine.initialize(mapView,{p->hideKeyboard();searchInput.clearFocus();requestRoute(p)},{index->if(index in alternatives.indices)applyRoute(index,navigating)},{checkLocationPermission();setStatus("Карта готова")})
+  mapEngine.initialize(mapView,{p->hideKeyboard();searchInput.clearFocus();requestRoute(p)},{index->if(index in alternatives.indices)applyRoute(index,navigating)},{checkLocationPermission();setStatus("Карта готова");startGraphDownloadIfNeeded()})
+ }
+
+ private fun startGraphDownloadIfNeeded(){
+  if(graphDownloadJob?.isActive==true||offlineRouter.isReady())return
+  graphDownloadJob=lifecycleScope.launch{
+   val target=File(filesDir,"kazakhstan.bri")
+   val temporary=File(filesDir,"kazakhstan.bri.part")
+   try{
+    val existingReady=withContext(Dispatchers.IO){
+     if(!target.isFile)false else try{offlineRouter.openBundledFile(target);true}catch(_:Exception){offlineRouter.close();false}
+    }
+    if(existingReady){
+     setStatus("Локальный граф Казахстана подключён")
+     continuePendingRouteAfterGraphLoad()
+     return@launch
+    }
+    setStatus("Загрузка графа Казахстана: 0%")
+    withContext(Dispatchers.IO){
+     temporary.delete()
+     val connection=(URL(graphDownloadUrl).openConnection() as HttpURLConnection).apply{
+      connectTimeout=20_000
+      readTimeout=120_000
+      instanceFollowRedirects=true
+      requestMethod="GET"
+      setRequestProperty("User-Agent","BAKE-NAVIGATOR")
+      setRequestProperty("Accept","application/octet-stream")
+     }
+     try{
+      connection.connect()
+      val response=connection.responseCode
+      check(response in 200..299){"GitHub вернул HTTP $response"}
+      val total=connection.contentLengthLong
+      connection.inputStream.use{input->
+       temporary.outputStream().buffered(1024*1024).use{output->
+        val buffer=ByteArray(1024*1024)
+        var received=0L
+        var lastPercent=-1
+        while(true){
+         val count=input.read(buffer)
+         if(count<0)break
+         output.write(buffer,0,count)
+         received+=count
+         if(total>0L){
+          val percent=((received*100L)/total).toInt().coerceIn(0,100)
+          if(percent!=lastPercent){
+           lastPercent=percent
+           withContext(Dispatchers.Main){setStatus("Загрузка графа Казахстана: $percent%")}
+          }
+         }
+        }
+        output.flush()
+        check(total<=0L||received==total){"Загрузка графа завершилась не полностью"}
+       }
+      }
+     }finally{connection.disconnect()}
+     require(temporary.isFile&&temporary.length()>40L){"Файл графа пустой"}
+     offlineRouter.openBundledFile(temporary)
+     offlineRouter.close()
+     if(target.exists()&&!target.delete())error("Не удалось заменить старый граф")
+     if(!temporary.renameTo(target)){
+      temporary.copyTo(target,overwrite=true)
+      temporary.delete()
+     }
+     offlineRouter.openBundledFile(target)
+    }
+    setStatus("Граф Казахстана подключён")
+    continuePendingRouteAfterGraphLoad()
+   }catch(e:Exception){
+    offlineRouter.close()
+    temporary.delete()
+    setStatus("Граф не загружен: ${e.message?: "ошибка сети"}")
+   }finally{graphDownloadJob=null}
+  }
  }
 
  private fun continuePendingRouteAfterGraphLoad(){
