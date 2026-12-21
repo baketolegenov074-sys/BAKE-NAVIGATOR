@@ -886,9 +886,11 @@ class MainActivity : AppCompatActivity() {
  override fun onStart(){super.onStart();mapView.onStart()}
  override fun onResume(){
   super.onResume();mapView.onResume()
-  if(graphStorageSettingsInFlight&&!offlineRouter.isReady()&&hasGraphStorageAccess()){
+  if(!offlineRouter.isReady()&&hasGraphStorageAccess()){
    graphStorageSettingsInFlight=false
    startAutomaticGraphLoad(skipPermissionPrompt=true)
+  }else if(graphStorageSettingsInFlight){
+   graphStorageSettingsInFlight=false
   }
   if(!gpsReceiverRegistered){
    val gpsFilter=IntentFilter().apply{
