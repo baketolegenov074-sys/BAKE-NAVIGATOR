@@ -916,6 +916,11 @@ class MainActivity : AppCompatActivity() {
    }
   }
   debugText.visibility=if(active)View.GONE else View.VISIBLE
+  routeOptionsView.visibility=if(active)View.GONE else if(alternatives.size>1)View.VISIBLE else View.GONE
+  findViewById<Button>(R.id.btnReset).visibility=if(active)View.GONE else View.VISIBLE
+  findViewById<Button>(R.id.btnSimulate).visibility=if(active)View.GONE else View.VISIBLE
+  routeInfo.maxLines=if(active)2 else 4
+  routeCard.setPadding((if(active)8 else 12)*density.toInt(),(if(active)6 else 12)*density.toInt(),(if(active)8 else 12)*density.toInt(),(if(active)6 else 12)*density.toInt())
   updateMapActionStackPosition()
  }
  private fun updateMapActionStackPosition(){
