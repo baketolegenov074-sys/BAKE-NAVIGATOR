@@ -246,6 +246,39 @@ class MapEngineManager(private val context: Context, private val scope: Lifecycl
   simulationPosition=null
   map?.getStyle{s->s.getSourceAs<GeoJsonSource>("sim-marker-source")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))}
  }
+ /**
+  * Resolve the road label rendered by the active vector style at a maneuver.
+  * The local .bri edge name remains the primary source; this is only its fallback.
+  */
+ fun roadNameAt(position:LatLng):String{
+  val m=map?:return ""
+  return try{
+   val center=m.projection.toScreenLocation(position)
+   val offsets=listOf(
+    android.graphics.PointF(0f,0f),
+    android.graphics.PointF(0f,-7f),
+    android.graphics.PointF(0f,7f),
+    android.graphics.PointF(-7f,0f),
+    android.graphics.PointF(7f,0f),
+    android.graphics.PointF(0f,-14f),
+    android.graphics.PointF(0f,14f)
+   )
+   val keys=listOf("name:ru","name","name:kk","name:en","ref")
+   for(offset in offsets){
+    val point=android.graphics.PointF(center.x+offset.x,center.y+offset.y)
+    val features=m.queryRenderedFeatures(point)
+    for(feature in features){
+     for(key in keys){
+      if(feature.hasProperty(key)){
+       val value=feature.getStringProperty(key)?.trim().orEmpty()
+       if(value.isNotBlank()&&value!="null")return value
+      }
+     }
+    }
+   }
+   ""
+  }catch(_:Exception){""}
+ }
  fun setRoute(points:List<Point>){
   routeGeometry=points.toList()
   routeDisplayGeometry=routeGeometry
