@@ -290,6 +290,7 @@ class MainActivity : AppCompatActivity() {
    }catch(e:Exception){
     offlineRouter.close()
     temporary.delete()
+    if(e is CancellationException)throw e
     setStatus("Граф не загружен: ${e.message?: "ошибка сети"}")
    }finally{graphDownloadJob=null}
   }
