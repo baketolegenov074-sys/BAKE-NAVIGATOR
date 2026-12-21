@@ -766,27 +766,27 @@ class MainActivity : AppCompatActivity() {
     val snappedDisplayPosition=if(activeNavigationSnap)activeRouteMatch?.position?:p else roadPosition
     val snappedBearing=if(activeNavigationSnap)activeRouteMatch?.bearing?:forwardRouteBearing(routePoints)?:travelBearing else roadBearing
     if(activeNavigationSnap){
+     val routeHeading=snappedBearing?:forwardRouteBearing(routePoints)
+     val stableHeading=mapEngine.stableHeading(routeHeading,speedKmh)
      if(speedKmh>10.0&&activeRouteMatch!=null){
       updateNavigationMotion(loc,activeRouteMatch,speedKmh)
       val frame=pointAtRouteProgress(navigationVisualProgressMeters)
-      if(frame!=null)mapEngine.updateRealLocation(loc,frame.first,frame.second,snapImmediately=true)
+      if(frame!=null)mapEngine.updateRealLocation(loc,frame.first,stableHeading,snapImmediately=true)
      }else{
       updateNavigationMotion(loc,activeRouteMatch,speedKmh)
-      routeMagnet.animateTo(snappedDisplayPosition,snappedBearing?:if(loc.hasBearing())loc.bearing.toDouble() else 0.0,speedKmh){position,angle->
-       mapEngine.updateRealLocation(loc,position,angle,snapImmediately=true)
+      routeMagnet.animateTo(snappedDisplayPosition,stableHeading,speedKmh){position,_->
+       mapEngine.updateRealLocation(loc,position,stableHeading,snapImmediately=true)
       }
      }
     }else{
      navigationMotionHandler.removeCallbacks(navigationMotionTicker);navigationLastTickAt=0L;navigationSpeedMps=0.0
      routeMagnet.seed(roadPosition,roadBearing)
      val previewBearing=if(routePoints.isNotEmpty()&&!navigating)routePreviewBearing else null
-     val displayBearing=previewBearing?:roadBearing
-     mapEngine.updateRealLocation(loc,roadPosition,displayBearing)
-     // Free-drive mode follows the live road position while the preview keeps the route heading.
-     if(!routeSimulation.isSimulationActive){
-      val freeDriveBearing=previewBearing?:roadBearing?:travelBearing?:if(loc.hasBearing())loc.bearing.toDouble() else mapEngine.map?.cameraPosition?.bearing?:0.0
-      mapEngine.follow(roadPosition,freeDriveBearing,speedKmh)
-     }
+     val candidateBearing=previewBearing?:roadBearing?:travelBearing?:if(loc.hasBearing())loc.bearing.toDouble() else null
+     val stableHeading=mapEngine.stableHeading(candidateBearing,speedKmh)
+     mapEngine.updateRealLocation(loc,roadPosition,stableHeading)
+     // At low speed, keep the last reliable direction instead of GPS/road-match noise.
+     if(!routeSimulation.isSimulationActive)mapEngine.follow(roadPosition,stableHeading,speedKmh)
     }
    if(navigating&&!routeSimulation.isSimulationActive)updateManeuverBanner(p) else maneuverBanner.visibility=View.GONE
    val now=System.currentTimeMillis()
