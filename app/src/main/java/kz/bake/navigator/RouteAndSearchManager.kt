@@ -58,6 +58,23 @@ class RouteAndSearchManager {
         }
     } catch (_: Exception) { emptyList() }
 
+    fun reverseGeocode(latitude: Double, longitude: Double): String = try {
+        val url = "https://photon.komoot.io/reverse?lat=$latitude&lon=$longitude&limit=1"
+        http.newCall(Request.Builder().url(url).header("User-Agent", "BAKE-Navigator/1.0").build()).execute().use { response ->
+            if (!response.isSuccessful) return ""
+            val features = JSONObject(response.body?.string() ?: return "").optJSONArray("features") ?: return ""
+            val props = features.optJSONObject(0)?.optJSONObject("properties") ?: return ""
+            val street = props.optString("street").takeIf { it.isNotBlank() && it != "null" }
+            val house = props.optString("housenumber").takeIf { it.isNotBlank() && it != "null" }
+            val road = listOfNotNull(street, house).joinToString(", ")
+            val district = listOf(props.optString("district"), props.optString("suburb"))
+                .firstOrNull { it.isNotBlank() && it != "null" }
+            val city = props.optString("city").takeIf { it.isNotBlank() && it != "null" }
+            val name = props.optString("name").takeIf { it.isNotBlank() && it != "null" }
+            listOfNotNull(road.ifBlank { name.orEmpty() }, district, city).distinct().joinToString(", ")
+        }
+    } catch (_: Exception) { "" }
+
     fun buildRoutes(start: LatLng, end: LatLng): List<RouteResult> {
         val url = "https://router.project-osrm.org/route/v1/driving/${start.longitude},${start.latitude};${end.longitude},${end.latitude}?alternatives=true&steps=true&overview=full&geometries=geojson"
         return http.newCall(Request.Builder().url(url).header("User-Agent", "BAKE-Navigator/1.0").build()).execute().use { response ->
