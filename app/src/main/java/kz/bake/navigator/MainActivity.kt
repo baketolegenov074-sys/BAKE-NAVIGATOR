@@ -844,6 +844,7 @@ class MainActivity : AppCompatActivity() {
   (logo.parent as? android.view.ViewGroup)?.getChildAt(1)?.visibility=if(night)View.GONE else View.VISIBLE
   findViewById<TextView>(R.id.maptoolkitCredit).visibility=if(night)View.GONE else View.VISIBLE
   findViewById<TextView>(R.id.osmCredit).text=if(night)"© OpenFreeMap · © OpenStreetMap" else "© OpenStreetMap"
+  findViewById<TextView>(R.id.tvSpeedUnit).setTextColor(if(night)Color.rgb(235,235,235) else Color.rgb(34,34,34))
  }
  private fun applyNavigationControlLayout(active:Boolean){
   val density=resources.displayMetrics.density
