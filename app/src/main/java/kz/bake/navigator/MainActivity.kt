@@ -661,7 +661,10 @@ class MainActivity : AppCompatActivity() {
   }
   goButton.text="ЗАВЕРШИТЬ";goButton.setBackgroundColor(Color.rgb(239,124,0))
   applyNavigationControlLayout(true)
-  mapEngine.follow(current,routeStartBearing?:currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0,currentLocation?.let{if(it.hasSpeed())it.speed*3.6 else 0.0}?:0.0);setStatus("Ведение маршрута включено")
+  val navigationBearing=routeStartBearing?:currentLocation?.bearing?.toDouble()?:mapEngine.map?.cameraPosition?.bearing?:0.0
+  // Start with the forward route direction; keep this heading while stopped.
+  mapEngine.resetStableHeading(navigationBearing)
+  mapEngine.follow(current,navigationBearing,currentLocation?.let{if(it.hasSpeed())it.speed*3.6 else 0.0}?:0.0);setStatus("Ведение маршрута включено")
  }
  private fun stopNavigation(){
   navigating=false;maneuverBanner.visibility=View.GONE;routeMagnet.reset(realGpsLatLng?:current,currentLocation?.bearing?.toDouble());window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);stopService(Intent(this,GpsTrackingService::class.java));routeSimulation.stopSimulation();searchInput.text.clear();suggestions.visibility=View.GONE
