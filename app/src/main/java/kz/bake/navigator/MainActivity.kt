@@ -23,6 +23,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -155,6 +156,8 @@ class MainActivity : AppCompatActivity() {
  private var routePoints:List<Point> = emptyList()
  private var navigating=false
  private var loadingRoute=false
+ private var routingJob:Job?=null
+ private var routeRequestId:Long=0L
  private var searchJob:Job?=null
  private var lastStatus="Загрузка карты"
  private var gpsReceiverRegistered=false
@@ -367,7 +370,10 @@ class MainActivity : AppCompatActivity() {
  }
 
  private fun requestRoute(end:LatLng,roadName:String?=null){
-  if(loadingRoute)return
+  routingJob?.cancel()
+  routingJob=null
+  loadingRoute=false
+  val currentId=++routeRequestId
   suggestions.visibility=View.GONE;hideKeyboard();searchInput.clearFocus()
   destination=end;destinationRoadName=roadName;mapEngine.setDestination(end)
   if(!isGraphReady&&graphLoadJob?.isActive==true){
@@ -378,17 +384,19 @@ class MainActivity : AppCompatActivity() {
   }
   if(currentLocation==null){pendingDestination=end;pendingDestinationRoadName=roadName;setStatus("Ждём GPS для построения маршрута…");return}
   pendingDestination=null;pendingDestinationRoadName=null;loadingRoute=true;setStatus("Ищем варианты маршрута…")
-  lifecycleScope.launch{
+  routingJob=lifecycleScope.launch{
    try{
     val routeStart=realGpsLatLng?:current
-    val found=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(routeStart,end,destinationRoadName)}
+    val found=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(routeStart,end,roadName)}
+    if(currentId!=routeRequestId)return@launch
     if(found.isEmpty())error("Маршрут не найден")
     alternatives=found;selectedRouteIndex=0;applyRoute(0,false)
     voice.speakEvent(38,"Маршрут построен");mapEngine.cameraTo(end,14.5)
     searchPanel.visibility=View.GONE;showSearchButton.visibility=View.VISIBLE
     setStatus("BAKE ROUTER: локальный маршрут построен")
-   }catch(e:Exception){setStatus("Ошибка маршрута: ${e.message?:"нет ответа"}");Toast.makeText(this@MainActivity,lastStatus,Toast.LENGTH_LONG).show()}
-   finally{loadingRoute=false}
+   }catch(e:CancellationException){throw e}
+   catch(e:Exception){if(currentId==routeRequestId){setStatus("Ошибка маршрута: ${e.message?:"нет ответа"}");Toast.makeText(this@MainActivity,lastStatus,Toast.LENGTH_LONG).show()}}
+   finally{if(currentId==routeRequestId){loadingRoute=false;routingJob=null}}
   }
  }
  private fun buildRoutesWithOfflineFirst(start:LatLng,end:LatLng,endRoadName:String?=null):List<RouteAndSearchManager.RouteResult>{
@@ -532,16 +540,20 @@ class MainActivity : AppCompatActivity() {
   rerouteCooldownMovingMs=0L
   rerouteCooldownLastMovingAt=now
   rerouteCooldownLastPoint=point
+  routingJob?.cancel()
+  val currentId=++routeRequestId
   loadingRoute=true
   voice.speakClips(41,39)
   setStatus("Отклонение от маршрута: ${deviation.toInt()} м. Перестраиваем…")
-  lifecycleScope.launch{
+  routingJob=lifecycleScope.launch{
    try{
     val found=withContext(Dispatchers.IO){buildRoutesWithOfflineFirst(point,end,destinationRoadName)}
+    if(currentId!=routeRequestId)return@launch
     if(found.isEmpty())error("Новый маршрут не найден")
     alternatives=found;routeMagnet.reset(point,if(location.hasBearing())location.bearing.toDouble() else null);applyRoute(0,true);voice.speakEvent(40,"Маршрут перестроен");setStatus("Маршрут перестроен")
-   }catch(e:Exception){setStatus("Перестроение не удалось; старый маршрут сохранён")}
-   finally{loadingRoute=false}
+   }catch(e:CancellationException){throw e}
+   catch(e:Exception){if(currentId==routeRequestId)setStatus("Перестроение не удалось; старый маршрут сохранён")}
+   finally{if(currentId==routeRequestId){loadingRoute=false;routingJob=null}}
   }
  }
  private fun routeSegmentSpeedKmh(location:Location):Int?{
@@ -685,6 +697,9 @@ class MainActivity : AppCompatActivity() {
   navigating=false
   if(wasNavigating)stopService(Intent(this,GpsTrackingService::class.java))
   if(hasLocationPermission())startGps()
+  routingJob?.cancel()
+  routingJob=null
+  routeRequestId++
   routeSimulation.stopSimulation();restoreRealGpsPosition();loadingRoute=false;pendingDestination=null;pendingDestinationRoadName=null;destination=null;destinationRoadName=null
   maneuverBanner.visibility=View.GONE
   routePoints=emptyList();activeRouteSpeedPoints=emptyList();activeRouteSegmentSpeedsKmh=emptyList();alternatives=emptyList();activeSteps=emptyList();routeOptionsView.removeAllViews();mapEngine.setAlternativeRoutes(emptyList(),0);offRouteFixes=0;rerouteCooldownActive=false;rerouteCooldownDistanceMeters=0.0;rerouteCooldownMovingMs=0L;rerouteCooldownLastMovingAt=0L;rerouteCooldownLastPoint=null
