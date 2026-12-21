@@ -119,7 +119,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         startLat: Double, startLon: Double, endLat: Double, endLon: Double,
         excludedEdgeIndex: Int? = null, endRoadName: String? = null,
         excludedEdgeIndices: Set<Int> = emptySet(),
-        preferMajorRoads: Boolean = false
+        preferMajorRoads: Boolean = false,
+        checkCancelled: () -> Unit = {}
     ): Route {
         val data = requireNotNull(mapped) { "Сначала загрузите граф Казахстана" }
         val originSnap = snapToRoad(startLat, startLon, 100.0)
@@ -139,6 +140,7 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         var reached = false
         var visited = 0
         while (queue.isNotEmpty()) {
+            if ((visited and 1023) == 0) checkCancelled()
             val current = queue.poll()
             if (distances[current.node] != current.cost) continue
             if (current.node == end.index) { reached = true; break }
@@ -218,14 +220,17 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
     }
 
     /** Build two distinct detours while discouraging low-speed residential/service links. */
-    fun calculateAlternatives(startLat: Double, startLon: Double, endLat: Double, endLon: Double, endRoadName: String? = null): List<Route> {
-        val primary = calculate(startLat, startLon, endLat, endLon, endRoadName = endRoadName)
+    fun calculateAlternatives(startLat: Double, startLon: Double, endLat: Double, endLon: Double, endRoadName: String? = null, checkCancelled: () -> Unit = {}): List<Route> {
+        checkCancelled()
+        val primary = calculate(startLat, startLon, endLat, endLon, endRoadName = endRoadName, checkCancelled = checkCancelled)
         val edges = primary.edgeIndices
         if (edges.size < 4) return listOf(primary)
         val candidates = ArrayList<Route>()
         val centers = listOf(edges.size / 4, edges.size / 2, (edges.size * 3) / 4, edges.size / 3, (edges.size * 2) / 3)
         for (center in centers) {
+            checkCancelled()
             for (halfWidth in listOf(2, 4, 7, 10, 14)) {
+                checkCancelled()
                 val from = (center - halfWidth).coerceAtLeast(1)
                 val to = (center + halfWidth).coerceAtMost(edges.lastIndex - 1)
                 val blocked = edges.subList(from, to + 1).toSet()
@@ -235,7 +240,8 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
                         startLat, startLon, endLat, endLon,
                         endRoadName = endRoadName,
                         excludedEdgeIndices = blocked,
-                        preferMajorRoads = true
+                        preferMajorRoads = true,
+                        checkCancelled = checkCancelled
                     )
                     val candidateSet = candidate.edgeIndices.toSet()
                     val overlapsExisting = candidates.any { existing ->
@@ -356,6 +362,12 @@ class CompactGraphRouter(private val context: Context) : AutoCloseable {
         if (edgeIndex !in 0 until edgeCount) return ""
         val nameIndex = data.getInt(edgesOffset.toInt() + edgeIndex * 16 + 10)
         return names.getOrNull(nameIndex).orEmpty()
+    }
+
+    @Synchronized
+    fun roadNameAt(latitude: Double, longitude: Double): String {
+        val match = snapToRoad(latitude, longitude, maxDistanceMeters = 120.0) ?: return ""
+        return names.getOrNull(match.nameIndex).orEmpty()
     }
 
     private fun nearest(data: ByteBuffer, latitude: Double, longitude: Double): Candidate {
