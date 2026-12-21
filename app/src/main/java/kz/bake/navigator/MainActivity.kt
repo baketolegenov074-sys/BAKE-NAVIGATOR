@@ -9,6 +9,10 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.location.Location
 import android.os.Bundle
+import android.os.Build
+import android.os.Environment
+import android.net.Uri
+import android.provider.Settings
 import android.view.View
 import android.view.animation.LinearInterpolator
 import android.view.WindowManager
@@ -179,6 +183,14 @@ class MainActivity : AppCompatActivity() {
   else setStatus("Разрешение GPS не предоставлено")
  }
 
+ private val graphStoragePermissionLauncher=registerForActivityResult(ActivityResultContracts.RequestPermission()){ 
+  startAutomaticGraphLoad(skipPermissionPrompt=true)
+ }
+ private val graphAutoLoader by lazy { GraphAutoLoader(this) }
+ private var graphLoadInProgress=false
+ private var graphStorageSettingsInFlight=false
+ private var graphStoragePermissionRequested=false
+
  override fun onCreate(savedInstanceState:Bundle?){
   super.onCreate(savedInstanceState)
   WindowCompat.setDecorFitsSystemWindows(window,true)
@@ -198,11 +210,7 @@ class MainActivity : AppCompatActivity() {
    }
    mapView.onCreate(savedInstanceState)
   offlineRouter=CompactGraphRouter(this)
-  val savedGraph=java.io.File(filesDir,"kazakhstan.bri")
-  if(savedGraph.isFile)lifecycleScope.launch{
-   try{withContext(Dispatchers.IO){offlineRouter.openBundledFile(savedGraph)};setStatus("Локальный граф Казахстана подключён")}
-   catch(e:Exception){setStatus("Локальный граф повреждён: ${e.message?: "ошибка"}")}
-  }
+  startAutomaticGraphLoad()
   mapEngine=MapEngineManager(this,lifecycleScope);locationManager=IndependentGpsEngine(this);routeSimulation=RouteSimulationManager(lifecycleScope);voice=NavigationVoiceHelper(this)
   voiceLanguage=getSharedPreferences("bake_navigator_voice",MODE_PRIVATE).getString("language","kk")?: "kk"
   if(!voice.setLanguage(voiceLanguage)){voiceLanguage="kk";voice.setLanguage("kk")}
@@ -214,6 +222,57 @@ class MainActivity : AppCompatActivity() {
   findViewById<View>(R.id.osmCredit).setOnClickListener{openCredit("https://www.openstreetmap.org/copyright")}
   setupSearch();setupControls()
   mapEngine.initialize(mapView,{p->hideKeyboard();searchInput.clearFocus();requestRoute(p)},{index->if(index in alternatives.indices)applyRoute(index,navigating)},{checkLocationPermission();setStatus("Карта готова")})
+ }
+
+ private fun hasGraphStorageAccess():Boolean{
+  return if(Build.VERSION.SDK_INT>=30) Environment.isExternalStorageManager()
+  else ContextCompat.checkSelfPermission(this,Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED
+ }
+ private fun requestGraphStorageAccess(){
+  if(graphStoragePermissionRequested){
+   startAutomaticGraphLoad(skipPermissionPrompt=true)
+   return
+  }
+  graphStoragePermissionRequested=true
+  if(Build.VERSION.SDK_INT>=30){
+   graphStorageSettingsInFlight=true
+   try{
+    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:$packageName")))
+   }catch(_:Exception){
+    try{startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))}
+    catch(_:Exception){graphStorageSettingsInFlight=false;startAutomaticGraphLoad(skipPermissionPrompt=true)}
+   }
+  }else{
+   graphStoragePermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+  }
+ }
+ private fun startAutomaticGraphLoad(skipPermissionPrompt:Boolean=false){
+  if(!::offlineRouter.isInitialized||offlineRouter.isReady()||graphLoadInProgress)return
+  graphLoadInProgress=true
+  lifecycleScope.launch{
+   try{
+    val storageAllowed=hasGraphStorageAccess()
+    val existing=withContext(Dispatchers.IO){graphAutoLoader.findExistingGraph(storageAllowed)}
+    if(existing!=null){
+     withContext(Dispatchers.IO){offlineRouter.openBundledFile(existing)}
+     setStatus("Граф Казахстана подключён автоматически")
+     return@launch
+    }
+    if(!storageAllowed&&!skipPermissionPrompt){
+     graphLoadInProgress=false
+     requestGraphStorageAccess()
+     return@launch
+    }
+    setStatus("Граф не найден. Проверяем GitHub Releases…")
+    val downloaded=withContext(Dispatchers.IO){graphAutoLoader.downloadLatestReleaseGraph()}
+    withContext(Dispatchers.IO){offlineRouter.openBundledFile(downloaded)}
+    setStatus("Граф Казахстана загружен и подключён")
+   }catch(e:Exception){
+    setStatus("Автозагрузка графа: ${e.message?: "ошибка"}")
+   }finally{
+    graphLoadInProgress=false
+   }
+  }
  }
  private fun openCredit(url:String){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)))}
 
@@ -827,6 +886,10 @@ class MainActivity : AppCompatActivity() {
  override fun onStart(){super.onStart();mapView.onStart()}
  override fun onResume(){
   super.onResume();mapView.onResume()
+  if(graphStorageSettingsInFlight){
+   graphStorageSettingsInFlight=false
+   startAutomaticGraphLoad(skipPermissionPrompt=true)
+  }
   if(!gpsReceiverRegistered){
    val gpsFilter=IntentFilter().apply{
     addAction(GpsTrackingService.ACTION_LOCATION)
