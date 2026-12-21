@@ -538,7 +538,10 @@ class MainActivity : AppCompatActivity() {
    else->"↑"
   }
   maneuverDistance.text="${distance[0].roundToInt()} м"
-  maneuverStreet.text=step.roadName.ifBlank{"Следующий поворот"}
+  val streetName=step.roadName.trim().ifBlank{
+   mapEngine.roadNameAt(LatLng(step.latitude,step.longitude))
+  }
+  maneuverStreet.text=streetName.ifBlank{"Улица не определена"}
   maneuverBanner.visibility=View.VISIBLE
  }
  private fun updateVoiceGuidance(point:LatLng){
