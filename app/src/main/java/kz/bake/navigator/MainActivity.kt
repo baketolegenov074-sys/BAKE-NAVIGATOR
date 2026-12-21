@@ -780,12 +780,11 @@ class MainActivity : AppCompatActivity() {
      routeMagnet.seed(roadPosition,roadBearing)
      val previewBearing=if(routePoints.isNotEmpty()&&!navigating)routePreviewBearing else null
      val displayBearing=previewBearing?:roadBearing
-     mapEngine.updateRealLocation(loc,if(previewBearing!=null)routePoints.firstOrNull()?.let{LatLng(it.latitude(),it.longitude())}?:roadPosition else roadPosition,displayBearing)
-     // Free-drive mode follows the snapped road position; route preview keeps its first segment facing up.
+     mapEngine.updateRealLocation(loc,roadPosition,displayBearing)
+     // Free-drive mode follows the live road position while the preview keeps the route heading.
      if(!routeSimulation.isSimulationActive){
       val freeDriveBearing=previewBearing?:roadBearing?:travelBearing?:if(loc.hasBearing())loc.bearing.toDouble() else mapEngine.map?.cameraPosition?.bearing?:0.0
-      val followPosition=if(previewBearing!=null)routePoints.firstOrNull()?.let{LatLng(it.latitude(),it.longitude())}?:roadPosition else roadPosition
-      mapEngine.follow(followPosition,freeDriveBearing,speedKmh)
+      mapEngine.follow(roadPosition,freeDriveBearing,speedKmh)
      }
     }
    if(navigating&&!routeSimulation.isSimulationActive)updateManeuverBanner(p) else maneuverBanner.visibility=View.GONE
