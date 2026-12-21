@@ -76,7 +76,9 @@ class MainActivity : AppCompatActivity() {
     setStatus("Копируем граф Казахстана…")
     try{
      withContext(Dispatchers.IO){offlineRouter.open(uri)}
+     isGraphReady=offlineRouter.isReady()
      setStatus("Локальный граф загружен: офлайн-маршрут доступен")
+     continuePendingRouteAfterGraphLoad()
      Toast.makeText(this@MainActivity,"Граф Казахстана подключён",Toast.LENGTH_LONG).show()
     }catch(e:Exception){
      setStatus("Ошибка графа: ${e.message?: "не удалось загрузить"}")
@@ -187,7 +189,8 @@ class MainActivity : AppCompatActivity() {
   startAutomaticGraphLoad(skipPermissionPrompt=true)
  }
  private val graphAutoLoader by lazy { GraphAutoLoader(this) }
- private var graphLoadInProgress=false
+ private var graphLoadJob:Job?=null
+ private var isGraphReady=false
  private var graphStorageSettingsInFlight=false
  private var graphStoragePermissionRequested=false
 
@@ -247,32 +250,43 @@ class MainActivity : AppCompatActivity() {
   }
  }
  private fun startAutomaticGraphLoad(skipPermissionPrompt:Boolean=false){
-  if(!::offlineRouter.isInitialized||offlineRouter.isReady()||graphLoadInProgress)return
-  graphLoadInProgress=true
-  lifecycleScope.launch{
+  if(!::offlineRouter.isInitialized||isGraphReady||offlineRouter.isReady()||graphLoadJob?.isActive==true)return
+  graphLoadJob=lifecycleScope.launch{
    try{
+    setStatus("Загрузка графа...")
     val storageAllowed=hasGraphStorageAccess()
     val existing=withContext(Dispatchers.IO){graphAutoLoader.findExistingGraph(storageAllowed)}
     if(existing!=null){
+     setStatus("Загрузка графа...")
      withContext(Dispatchers.IO){offlineRouter.openBundledFile(existing)}
+     isGraphReady=offlineRouter.isReady()
      setStatus("Граф Казахстана подключён автоматически")
+     continuePendingRouteAfterGraphLoad()
      return@launch
     }
     if(!storageAllowed&&!skipPermissionPrompt){
-     graphLoadInProgress=false
      requestGraphStorageAccess()
      return@launch
     }
     setStatus("Граф не найден. Проверяем GitHub Releases…")
     val downloaded=withContext(Dispatchers.IO){graphAutoLoader.downloadLatestReleaseGraph()}
+    setStatus("Загрузка графа...")
     withContext(Dispatchers.IO){offlineRouter.openBundledFile(downloaded)}
+    isGraphReady=offlineRouter.isReady()
     setStatus("Граф Казахстана загружен и подключён")
+    continuePendingRouteAfterGraphLoad()
    }catch(e:Exception){
     setStatus("Автозагрузка графа: ${e.message?: "ошибка"}")
-   }finally{
-    graphLoadInProgress=false
    }
   }
+ }
+ private fun continuePendingRouteAfterGraphLoad(){
+  if(!isGraphReady||currentLocation==null)return
+  val pending=pendingDestination?:return
+  val roadName=pendingDestinationRoadName
+  pendingDestination=null
+  pendingDestinationRoadName=null
+  requestRoute(pending,roadName)
  }
  private fun openCredit(url:String){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)))}
 
@@ -356,6 +370,12 @@ class MainActivity : AppCompatActivity() {
   if(loadingRoute)return
   suggestions.visibility=View.GONE;hideKeyboard();searchInput.clearFocus()
   destination=end;destinationRoadName=roadName;mapEngine.setDestination(end)
+  if(!isGraphReady&&graphLoadJob?.isActive==true){
+   pendingDestination=end
+   pendingDestinationRoadName=roadName
+   setStatus("Загрузка графа...")
+   return
+  }
   if(currentLocation==null){pendingDestination=end;pendingDestinationRoadName=roadName;setStatus("Ждём GPS для построения маршрута…");return}
   pendingDestination=null;pendingDestinationRoadName=null;loadingRoute=true;setStatus("Ищем варианты маршрута…")
   lifecycleScope.launch{
@@ -886,7 +906,7 @@ class MainActivity : AppCompatActivity() {
  override fun onStart(){super.onStart();mapView.onStart()}
  override fun onResume(){
   super.onResume();mapView.onResume()
-  if(!offlineRouter.isReady()&&hasGraphStorageAccess()){
+  if(!isGraphReady&&graphLoadJob?.isActive!=true&&hasGraphStorageAccess()){
    graphStorageSettingsInFlight=false
    startAutomaticGraphLoad(skipPermissionPrompt=true)
   }else if(graphStorageSettingsInFlight){
